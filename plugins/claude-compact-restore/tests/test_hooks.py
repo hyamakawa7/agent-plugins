@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -191,6 +192,42 @@ class HookTests(unittest.TestCase):
         self.write_transcript(*rows, calls("prune"))
         self.assertIsNone(self.pre())
 
+    def test_missing_skill_can_be_recovered_by_reading_its_current_file(self):
+        account = self.plugins / "synced/account"
+        old = self.write(account / "example/skills/prune/SKILL.md", "old skill")
+        current = self.write(account / "example~g2/skills/prune/SKILL.md", "current skill")
+        self.write(account / "manifest.json", json.dumps({"plugins": [{"name": "example", "generation": 2}]}))
+        name = "example:prune"
+        self.post("Skill", {"skill": name}, {"content": f"Base directory for this skill: {old.parent}\nold skill"})
+        self.write_transcript(calls(name), BOUNDARY)
+        self.compact()
+
+        args = {"file_path": str(current)}
+        self.assertIsNone(self.pre("Read", tool_input=args))
+        reason = self.assert_denied_for(self.pre("Read", tool_input={**args, "limit": 1}), name)
+        self.assertIn("Read", reason)
+        self.assertIn(str(current), reason)
+        self.assert_denied_for(self.pre("Read", tool_input={"file_path": str(old)}), name)
+        result = {"file": {"startLine": 1, "numLines": 1, "totalLines": 1, "content": "current skill"}}
+        self.post("Read", args, result)
+        self.assertIsNone(self.pre("Bash"))
+        self.compact()
+        self.assert_denied_for(self.pre("Bash"), name)
+
+    def test_missing_skill_can_be_recovered_by_a_whole_cat(self):
+        path = self.write(self.plugins / "example/skills/prune/SKILL.md", "skill body")
+        name = "example:prune"
+        self.post("Skill", {"skill": name}, {"content": f"Base directory for this skill: {path.parent}\nskill body"})
+        self.write_transcript(calls(name), BOUNDARY)
+        self.compact()
+
+        args = {"command": f"cat {shlex.quote(str(path))}"}
+        self.assertIsNone(self.pre("Bash", tool_input=args))
+        self.post("Bash", args, {"stdout": "skill body", "stdoutTruncated": True})
+        self.assert_denied_for(self.pre("Read"), name)
+        self.post("Bash", args, {"stdout": "skill body"})
+        self.assertIsNone(self.pre("Read"))
+
     def test_malformed_transcript_row_does_not_require_reattached_skill(self):
         self.post("Skill", {"skill": "orchard:prune"})
         self.compact()
@@ -301,8 +338,9 @@ class HookTests(unittest.TestCase):
 
     def test_read_skill_markdown_skips_only_matching_reattached_base(self):
         base = self.plugins / "example"
-        reattached = self.write(base / "SKILL.md", "reattached skill text")
         earlier = self.write(self.plugins / "earlier/SKILL.md", "earlier skill text")
+        body = f"reattached skill text\nBase directory for this skill: {earlier.parent}"
+        reattached = self.write(base / "SKILL.md", body)
         for path in (reattached, earlier):
             self.post_read(path)
         self.compact()
@@ -314,7 +352,7 @@ class HookTests(unittest.TestCase):
             BOUNDARY,
             attachment("invoked_skills", skills=[{
                 "name": "example",
-                "content": f"Base directory for this skill: {base}\nBase directory for this skill: {earlier.parent}",
+                "content": f"Base directory for this skill: {base}\n{body}",
             }]),
         )
 
@@ -350,7 +388,9 @@ class HookTests(unittest.TestCase):
             self.post_read(path)
         self.compact()
         self.write_transcript(BOUNDARY, attachment("file", filename=str(earlier)), BOUNDARY,
-                              attachment("file", filename=str(full)),
+                              attachment("file", filename=str(full), content={"file": {
+                                  "startLine": 1, "numLines": 1, "totalLines": 1, "content": "attached text",
+                              }}),
                               attachment("compact_file_reference", filename=str(reference)))
         self.post_read(reread)
         context = self.pre()["additionalContext"]
@@ -359,6 +399,41 @@ class HookTests(unittest.TestCase):
         self.assertNotIn("attached text", context)
         self.assertNotIn("reread text", context)
         self.assertIsNone(self.pre())
+
+    def test_whole_read_defers_only_its_pending_markdown_until_post_tool_use(self):
+        account = self.plugins / "synced/account"
+        old = self.write(account / "example/guide.md", "old guide")
+        current = self.write(account / "example~g2/guide.md", "current guide")
+        self.write(account / "manifest.json", json.dumps({"plugins": [{"name": "example", "generation": 2}]}))
+        other = self.write(self.plugins / "other.md", "other pending text")
+        for path in (old, other):
+            self.post_read(path)
+        self.compact()
+
+        args = {"file_path": str(current.relative_to(self.home))}
+        context = self.pre("Read", tool_input=args)["additionalContext"]
+        self.assertIn("other pending text", context)
+        self.assertNotIn("current guide", context)
+        state_path = self.state / "session.json"
+        record = json.loads(state_path.read_text(encoding="utf-8"))["compact"]
+        self.assertEqual(record["pending"], [str(current)])
+
+        self.post("Read", args, {"file": {
+            "startLine": 1, "numLines": 1, "totalLines": 1, "content": "current guide",
+        }})
+        record = json.loads(state_path.read_text(encoding="utf-8"))["compact"]
+        self.assertEqual(record["pending"], [])
+        self.assertEqual(record["delivered"][str(current)], hashlib.sha256(current.read_bytes()).hexdigest())
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_read_with_limit_or_offset_injects_its_pending_markdown(self):
+        path = self.write(self.plugins / "guide.md", "first line\nsecond line")
+        self.post_read(path)
+        for option in ("limit", "offset"):
+            with self.subTest(option=option):
+                self.compact()
+                context = self.pre("Read", tool_input={"file_path": str(path), option: 1})["additionalContext"]
+                self.assertIn("first line\nsecond line", context)
 
     def test_bash_counts_full_output_and_named_duplicates(self):
         original = "whole Markdown line from Bash\n" * 14
@@ -472,6 +547,332 @@ class HookTests(unittest.TestCase):
         self.transcript.unlink()
         self.assertEqual(self.compact(), (None, None))
         self.assertIsNone(self.pre())
+
+    def test_compact_restores_current_registered_instructions(self):
+        v1 = "V1 rules"
+        v2 = ("FIRST_HALF\n" + "行\n" * 179
+              + "SECOND_HALF\n原文: u-ichi/claude-projects-config@abcdef0\n")
+        path = self.write(self.home / "current.md", v1)
+        sources = json.dumps({"instructions": {"path": str(path)}})
+        self.write(self.state / "session.sources.json", sources)
+        self.write(path, v2)
+        self.write_transcript(user(instruction_block(v1)), BOUNDARY)
+        configured = "".join((out or {}).get("additionalContext", "") for out in self.compact())
+
+        del self.env["CLAUDE_COMPACT_RESTORE_STATE_DIR"]
+        self.env["TMPDIR"] = str(self.home)
+        self.write(self.home / "claude-compact-restore/session.sources.json", sources)
+        default = "".join((out or {}).get("additionalContext", "") for out in self.compact())
+
+        for context in (configured, default):
+            self.assertEqual(context.count(v2), 1)
+            self.assertNotIn(v1, context)
+
+    def test_compact_record_tracks_pending_and_delivered_markdown(self):
+        account = self.plugins / "synced/acc"
+        old = self.write(account / "orchard/guide.md", "old guide")
+        current = self.write(account / "orchard~g2/guide.md", "current g2 guide")
+        self.write(account / "manifest.json", json.dumps({"plugins": [{"name": "orchard", "generation": 2}]}))
+        instructions = self.write(self.home / "current.md", "registered instructions")
+        sources = self.write(self.state / "session.sources.json",
+                             json.dumps({"instructions": {"path": str(instructions)}}))
+        self.post_read(old)
+        self.write_transcript(user(instruction_block("first-row instructions")), BOUNDARY)
+        [group] = self.hooks["SessionStart"]
+        first_hook = group["hooks"][0]
+        state_path = self.state / "session.json"
+
+        self.run_hook("SessionStart", first_hook, source="compact")
+        before = json.loads(state_path.read_text(encoding="utf-8")).get("compact")
+        output = self.pre("Bash")
+        after = json.loads(state_path.read_text(encoding="utf-8")).get("compact")
+        sources.unlink()
+        self.write_transcript(user(instruction_block("first-row instructions")), BOUNDARY, BOUNDARY)
+        self.run_hook("SessionStart", first_hook, source="compact")
+        second = json.loads(state_path.read_text(encoding="utf-8")).get("compact")
+
+        self.assertIsInstance(before, dict)
+        self.assertIsInstance(before["epoch"], str)
+        self.assertEqual(before["instructions"], {
+            "path": str(instructions),
+            "sha256": hashlib.sha256(instructions.read_bytes()).hexdigest(),
+        })
+        self.assertEqual(before["pending"], [str(current)])
+        self.assertIsInstance(before["delivered"], dict)
+        self.assertIsNone(before["delivered"].get(str(current)))
+        self.assertIn("current g2 guide", (output or {}).get("additionalContext", ""))
+        self.assertEqual(after["epoch"], before["epoch"])
+        self.assertEqual(after["pending"], [])
+        self.assertEqual(after["delivered"][str(current)], hashlib.sha256(current.read_bytes()).hexdigest())
+        self.assertIsInstance(second["epoch"], str)
+        self.assertNotEqual(second["epoch"], before["epoch"])
+        self.assertEqual(second["instructions"], {
+            "path": None,
+            "sha256": hashlib.sha256(b"first-row instructions").hexdigest(),
+        })
+
+    def test_partial_and_stale_file_attachments_are_restored(self):
+        account = self.plugins / "synced/acc"
+        self.write(account / "manifest.json", json.dumps({"plugins": [{"name": "orchard", "generation": 1}]}))
+        partial = self.write(account / "orchard/long.md", "line1\nline2\nline3\n")
+        stale = self.write(account / "orchard/stale.md", "new body\n")
+        current = self.write(account / "orchard/current.md", "already current\n")
+        rows = [BOUNDARY]
+        for path, attached_text, count, total in (
+            (partial, "line1\n", 1, 3),
+            (stale, "old body\n", 1, 1),
+            (current, "already current\n", 1, 1),
+        ):
+            whole_file = {"startLine": 1, "numLines": total, "totalLines": total}
+            self.post_read(path, {"file": whole_file})
+            rows.append(attachment("file", filename=str(path), content={
+                "file": {**whole_file, "numLines": count, "content": attached_text},
+            }))
+        self.write_transcript(*rows)
+        self.compact()
+
+        context = (self.pre("Bash") or {}).get("additionalContext", "")
+        self.assertNotIn(str(current), context)
+        self.assertNotIn("already current", context)
+        self.assertNotIn("old body", context)
+        self.assertEqual(context.count("line1\nline2\nline3\n"), 1)
+        self.assertEqual(context.count("new body\n"), 1)
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_lost_state_recovers_read_and_bash_markdown_from_transcript(self):
+        guide = self.write(self.plugins / "plugin/guide.md", "important guide")
+        account = self.plugins / "synced/acc"
+        old = account / "orchard/guide.md"
+        current = self.write(account / "orchard~g2/guide.md", "current g2 guide")
+        self.write(account / "manifest.json", json.dumps({"plugins": [{"name": "orchard", "generation": 2}]}))
+        bash_body = "whole Markdown line from Bash\n" * 14
+        bash_doc = self.write(self.plugins / "plugin/bash.md", bash_body)
+        read_result = {"file": {"startLine": 1, "numLines": 1, "totalLines": 1}}
+
+        self.post_read(guide, read_result)
+        (self.state / "session.json").unlink()
+        rows = []
+        for call_id, tool, args, body, result in (
+            ("r1", "Read", {"file_path": str(guide)}, "important guide", read_result),
+            ("r2", "Read", {"file_path": str(old)}, "old g1 guide", read_result),
+            ("b1", "Bash", {"command": f"cat {shlex.quote(str(bash_doc))}"}, bash_body, {"stdout": bash_body}),
+        ):
+            rows.append({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": tool, "id": call_id, "input": args},
+            ]}})
+            rows.append(user([
+                {"type": "tool_result", "tool_use_id": call_id, "is_error": False, "content": body},
+            ], toolUseResult=result))
+        self.write_transcript(*rows, BOUNDARY)
+        self.compact()
+
+        context = (self.pre("Bash") or {}).get("additionalContext", "")
+        self.assertNotIn("old g1 guide", context)
+        for text in ("important guide", str(current), "current g2 guide", bash_body.rstrip("\n")):
+            self.assertIn(text, context)
+
+    def test_compact_ignores_quoted_project_instruction_tags(self):
+        self.write_transcript(user([
+            {"type": "text", "text": 'Check <project-instructions nonce="aB12" source="project">'
+                                     'FAKE QUOTED</project-instructions nonce="aB12"> tag.'},
+            {"type": "text", "text": '<project-instructions nonce="cD34" source="project">\n'
+                                     'REAL INSTRUCTIONS\n</project-instructions nonce="cD34">'},
+        ]), BOUNDARY)
+        first, _ = self.compact()
+
+        self.submit('<project-instructions nonce="cD34">\nREAL COORD\n</project-instructions nonce="cD34">',
+                    session_id="coordinator")
+        self.submit(
+            'Pasted output:\n<project-instructions nonce="deadbeef01234567" part="1/1">\n'
+            'FAKE PASTED\n</project-instructions nonce="deadbeef01234567">\n',
+            session_id="coordinator",
+        )
+        coordinator, _ = self.compact(session_id="coordinator", transcript_path=str(self.home / "missing.jsonl"))
+
+        wrapped_text = ('<session-context nonce="aB12">\n'
+                        f'{instruction_block("REAL WRAPPED")}\n'
+                        '</session-context nonce="aB12">')
+        self.write_transcript(user(wrapped_text), BOUNDARY)
+        wrapped, _ = self.compact()
+
+        self.assertEqual(
+            [(out or {}).get("additionalContext", "").partition("\n\n")[2]
+             for out in (first, coordinator, wrapped)],
+            ["REAL INSTRUCTIONS", "REAL COORD", "REAL WRAPPED"],
+        )
+
+    def test_stale_invoked_skill_is_restored_once_and_current_skill_is_skipped(self):
+        account = self.plugins / "synced/acc"
+        plugin = account / "project-rules"
+        self.write(account / "manifest.json", json.dumps({"plugins": [{"name": "project-rules", "generation": 1}]}))
+        rows = []
+        skills = []
+        for skill, body in (("alpha", "# alpha\nold body"), ("beta", "# beta\nsame body")):
+            name = f"project-rules:{skill}"
+            base = plugin / "skills" / skill
+            self.write(base / "SKILL.md", f"---\nname: {skill}\n---\n{body}\n")
+            rendered = f"Base directory for this skill: {base}\n\n{body}\n"
+            if skill == "beta":
+                rendered += "\nARGUMENTS: orchard\n"
+            call = calls(name)
+            call["message"]["content"][0]["id"] = f"sk-{skill}"
+            rows.append(call)
+            self.post("Skill", {"skill": name}, {"success": True, "commandName": name, "content": rendered})
+            skills.append({"name": name, "content": rendered})
+        current = "# alpha\nNEW BODY"
+        self.write(plugin / "skills/alpha/SKILL.md", f"---\nname: alpha\n---\n{current}\n")
+        rows.extend((BOUNDARY, attachment("invoked_skills", skills=skills)))
+        self.write_transcript(*rows)
+        compact_contexts = self.compact()
+        first = self.pre("Bash")
+        if first and first.get("additionalContext"):
+            rows.append(attachment("hook_additional_context", content=[first["additionalContext"]]))
+            self.write_transcript(*rows)
+        later = self.pre("Bash")
+
+        context = (first or {}).get("additionalContext", "")
+        self.assertEqual(context.count(current), 1)
+        self.assertIsNone(later)
+        contexts = "\n".join((out or {}).get("additionalContext", "") for out in (*compact_contexts, first))
+        self.assertEqual(contexts.count("NEW BODY"), 1)
+        for omitted in ("old body", "name: alpha", "same body", str(plugin / "skills/beta/SKILL.md")):
+            self.assertNotIn(omitted, contexts)
+
+    def test_skill_placeholders_are_not_injected_raw(self):
+        account = self.plugins / "synced/acc"
+        base = account / "orchard/skills/deploy"
+        path = self.write(base / "SKILL.md",
+                          "---\nname: deploy\ndescription: Deploy app\n---\n"
+                          "Run ${CLAUDE_SKILL_DIR}/run.sh $ARGUMENTS\n")
+        self.write(account / "manifest.json", json.dumps({"plugins": [{"name": "orchard", "generation": 1}]}))
+        name = "orchard:deploy"
+        self.write_transcript()
+        invoked = self.pre("Skill", tool_input={"skill": name, "args": "prod"})
+        call = calls(name)
+        call["message"]["content"][0].update(id="sk1", input={"skill": name, "args": "prod"})
+        self.write_transcript(call, BOUNDARY, attachment("invoked_skills", skills=[{
+            "name": name, "content": f"Base directory for this skill: {base}\n\nRun {base}/run.sh prod\n",
+        }]))
+        compact = self.compact()
+        reattached = self.pre("Bash")
+
+        read = self.post_read(path)
+        self.write_transcript(call, BOUNDARY, BOUNDARY)
+        compact_without_attachment = self.compact()
+        unreattached = self.pre("Bash")
+        for output in (invoked, *compact, reattached, read, *compact_without_attachment, unreattached):
+            self.assertNotIn("$ARGUMENTS", json.dumps(output))
+            notice = (output or {}).get("additionalContext", "")
+            if notice:
+                self.assertEqual(len(notice.splitlines()), 1)
+                self.assertIn(path.name, notice)
+
+    def test_review_registered_source_is_not_reinjected_as_markdown(self):
+        text = "current project rules\n"
+        path = self.write(self.plugins / "plugin/instructions.md", text)
+        self.post_read(path)
+        self.write(self.state / "session.sources.json", json.dumps({"instructions": {"path": str(path)}}))
+        first, second = self.compact()
+        self.assertEqual(first["additionalContext"].count(text), 1)
+        self.assertIsNone(second)
+        record = json.loads((self.state / "session.json").read_text())["compact"]
+        self.assertNotIn(str(path), record["pending"])
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_review_read_of_old_generation_does_not_defer_or_settle_current(self):
+        account = self.plugins / "synced/account"
+        old = self.write(account / "example/guide.md", "old guide")
+        current = self.write(account / "example~g2/guide.md", "current guide")
+        self.write(account / "manifest.json", json.dumps({"plugins": [{"name": "example", "generation": 2}]}))
+        self.post_read(old)
+        self.compact()
+
+        output = self.pre("Read", tool_input={"file_path": str(old)})
+        self.assertIn("current guide", (output or {}).get("additionalContext", ""))
+        self.post_read(old)
+        record = json.loads((self.state / "session.json").read_text())["compact"]
+        self.assertEqual(record["delivered"][str(current)], hashlib.sha256(current.read_bytes()).hexdigest())
+
+        self.compact()
+        self.post_read(old)
+        record = json.loads((self.state / "session.json").read_text())["compact"]
+        self.assertEqual(record["pending"], [str(current)])
+        self.assertIn("current guide", self.pre("Bash")["additionalContext"])
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_review_meta_base_does_not_take_over_read_skill_markdown(self):
+        path = self.write(self.home / "checkout/skill/SKILL.md", "skill read as Markdown")
+        self.write_transcript(user(f"Base directory for this skill: {path.parent}\nPrior body", isMeta=True))
+        self.post_read(path)
+        self.write_transcript(user(f"Base directory for this skill: {path.parent}\nPrior body", isMeta=True), BOUNDARY)
+        self.compact()
+
+        output = self.pre("Bash")
+        self.assertIn("skill read as Markdown", (output or {}).get("additionalContext", ""))
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_review_truncated_skill_gets_only_the_current_remainder(self):
+        prefix = "# Already attached\nKnown body"
+        tail = "\n" + "残り" * 3000 + "\n" + "終わり" * 1700
+        path = self.write(self.plugins / "skill/SKILL.md", f"---\nname: example\n---\n{prefix}{tail}\n")
+        self.write_transcript(calls("example"), BOUNDARY, attachment("invoked_skills", skills=[{
+            "name": "example",
+            "content": f"Base directory for this skill: {path.parent}\n\n{prefix}\n\n[... skill content truncated for compaction]",
+        }]))
+        self.compact()
+
+        state_path = self.state / "session.json"
+        parts = []
+        for index in (1, 2):
+            output = self.pre("Bash")
+            context = (output or {}).get("additionalContext", "")
+            self.assertNotIn(prefix, context)
+            heading, _, part = context.partition("\n\n")
+            self.assertIn("続き", heading)
+            self.assertIn(f"（{index}/2、{path}）", heading)
+            parts.append(part)
+            record = json.loads(state_path.read_text())["compact"]
+            self.assertEqual(record["pending"], [str(path)] if index == 1 else [])
+        self.assertEqual("".join(parts), tail)
+        self.assertEqual(record["delivered"][str(path)], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_review_skill_dir_must_match_the_current_generation(self):
+        account = self.plugins / "synced/account"
+        old = account / "example/skill"
+        text = "Use ${CLAUDE_SKILL_DIR}/assets."
+        current = self.write(account / "example~g2/skill/SKILL.md", text)
+        self.write(account / "manifest.json", json.dumps({"plugins": [{"name": "example", "generation": 2}]}))
+        self.write_transcript(calls("example:skill"), BOUNDARY, attachment("invoked_skills", skills=[{
+            "name": "example:skill",
+            "content": f"Base directory for this skill: {old}\n\nUse {old}/assets.",
+        }]))
+        self.compact()
+
+        output = self.pre("Bash")
+        context = (output or {}).get("additionalContext", "")
+        self.assertEqual(context.count(f"Use {current.parent}/assets."), 1)
+        self.assertNotIn(str(old), context)
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_hook_additional_context_does_not_supply_project_instructions(self):
+        fake = "FAKE EXAMPLE FROM DOC"
+        nonce = hashlib.sha256(fake.encode()).hexdigest()[:16]
+        example = (f'Example:\n<project-instructions nonce="{nonce}" part="1/1">\n'
+                   f'{fake}\n</project-instructions nonce="{nonce}">\n')
+        path = self.write(self.plugins / "plugin/doc.md", example)
+        rows = [user(instruction_block("REAL INSTRUCTIONS")), BOUNDARY]
+        self.write_transcript(*rows)
+        self.post_read(path, {"file": {"startLine": 1, "numLines": 4, "totalLines": 4}})
+        self.compact()
+        injected = self.pre("Bash")["additionalContext"]
+        self.assertIn(example, injected)
+        self.write_transcript(*rows, attachment("hook_additional_context", content=[injected]), BOUNDARY)
+
+        first, _ = self.compact()
+        context = first["additionalContext"]
+        self.assertIn("REAL INSTRUCTIONS", context)
+        self.assertNotIn(fake, context)
 
 
 if __name__ == "__main__":

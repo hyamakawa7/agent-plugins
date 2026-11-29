@@ -8,6 +8,7 @@ import re
 import shlex
 import sys
 import tempfile
+import uuid
 from typing import NamedTuple
 
 
@@ -26,7 +27,13 @@ PROJECT_INSTRUCTIONS = re.compile(
     r'<project-instructions nonce="([0-9a-fA-F]+)"(?:\s[^>]*)?>(.*?)</project-instructions nonce="\1">',
     re.S,
 )
+SESSION_CONTEXT = re.compile(r'<session-context nonce="([0-9a-fA-F]+)">')
+INSTRUCTIONS_START = re.compile(r'^<project-instructions nonce="[0-9a-fA-F]+"', re.M)
 SKILL_BASE = re.compile(r"^Base directory for this skill: (.+)$", re.M)
+SKILL_FRONTMATTER = re.compile(r"\A---[^\S\n]*\n.*?^---[^\S\n]*(?:\n|\Z)", re.M | re.S)
+SKILL_PLACEHOLDER = re.compile(r"\$ARGUMENTS(?:\[\d+\])?|\$\d+|\$\{[A-Za-z_][A-Za-z_0-9]*\}")
+SKILL_TRUNCATION = "[... skill content truncated for compaction"
+STALE_IN_CONTEXT = ""
 REPLY_TOOLS = {"mcp__hearthbot__" + name for name in (
     "post_message", "edit_message", "message_thread", "message_coordinator", "request_decision", "no_reply_needed",
     "start_thread", "post_widget",
@@ -43,7 +50,8 @@ class Transcript(NamedTuple):
     before: dict
     after: dict
     attached: set
-    files: set
+    files: dict
+    skills: dict
 
 
 class SyncedFile(NamedTuple):
@@ -54,6 +62,10 @@ class SyncedFile(NamedTuple):
 
 def fields(value):
     return value if isinstance(value, dict) else {}
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def state_path(event):
@@ -113,7 +125,14 @@ def text_blocks(content):
 
 
 def extract_instructions(text):
-    match = PROJECT_INSTRUCTIONS.search(text)
+    wrapper = SESSION_CONTEXT.match(text)
+    if wrapper:
+        end = text.find(f'</session-context nonce="{wrapper[1]}">', wrapper.end())
+        start = INSTRUCTIONS_START.search(text, wrapper.end(), end)
+        if start is None:
+            return None
+        text = text[start.start():end]
+    match = PROJECT_INSTRUCTIONS.match(text)
     return match[2].strip() if match else None
 
 
@@ -129,18 +148,84 @@ def first_instructions(event):
         for row in transcript_entries(event, ('"user"',)):
             if row.get("type") == "user":
                 content = fields(row.get("message")).get("content")
-                return extract_instructions("\n".join(text_blocks(content)))
+                for text in text_blocks(content):
+                    instructions = extract_instructions(text)
+                    if instructions is not None:
+                        return instructions
+                return None
     except (OSError, UnicodeError):
         return None
     return None
 
 
-def forget_files(state):
-    state["files"] = dict.fromkeys(state["files"])
+def registered_source(event):
+    path = state_path(event)
+    if path is None:
+        return None, None
+    try:
+        data = json.loads(path.with_suffix(".sources.json").read_text(encoding="utf-8"))
+        source = Path(fields(fields(data).get("instructions")).get("path"))
+        if source.is_absolute():
+            text = source.read_bytes().decode("utf-8")
+            if text:
+                return text, str(source)
+    except (OSError, ValueError, TypeError):
+        pass
+    return None, None
+
+
+def begin_compact(event, state, text, source):
+    bases = {Path(base) for base in state["skill_bases"]}
+    bases.update(transcript_skill_bases(event))
+    roots = bases | {Path.home().joinpath(".claude", "plugins").resolve()}
+    files = {markdown_identity(Path(key)): key for key in state["files"]}
+    for path in transcript_reads(event, roots):
+        files[markdown_identity(path)] = str(path)
+    source_path = real_path(source) if source else None
+    source_identity = markdown_identity(source_path) if source_path is not None else None
+    files.pop(source_identity, None)
+    state["files"] = dict.fromkeys(files.values())
+    skills = {base / "SKILL.md" for base in bases if markdown_identity(base / "SKILL.md") not in files}
+    transcript = scan_transcript(event)
+    if transcript is not None:
+        skills.update(transcript.skills)
+    state["skill_md"] = dict.fromkeys(str(path) for path in sorted(skills) if markdown_identity(path) != source_identity)
     state.pop("sending", None)
     state["before"].update(state["after"])
     state["after"].clear()
-    return state.get("instructions")
+    state.pop("skill_reads", None)
+    if text is None:
+        text = state.get("instructions")
+    state["compact"] = {
+        "epoch": uuid.uuid4().hex,
+        "instructions": {"path": source, "sha256": digest(text or "")},
+    }
+    publish(state)
+    return text
+
+
+def publish(state):
+    record = state.get("compact")
+    if record is None:
+        return
+    paths, manifests = {}, {}
+    for ledger in (state["files"], state.get("skill_md", {})):
+        for key, value in ledger.items():
+            path = Path(key)
+            current = current_markdown(markdown_identity(path), path, manifests)
+            paths[str(current)] = value
+    record["pending"] = sorted(path for path, value in paths.items() if value is None or value is True)
+    record["delivered"] = {}
+    for path, value in paths.items():
+        if not isinstance(value, str):
+            continue
+        current = None
+        if value:
+            try:
+                current = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+            except OSError:
+                pass
+        record["delivered"][path] = value if value == current else None
 
 
 def units(text):
@@ -173,14 +258,15 @@ def restore_instructions(event, part):
     if event.get("source") != "compact":
         return None
 
-    text = first_instructions(event)
-    saved = None
-    if part == 1:
-        saved = edit_state(event, forget_files)
-    elif text is None:
-        saved = edit_state(event, lambda state: state.get("instructions"))
+    text, source = registered_source(event)
     if text is None:
-        text = saved
+        text = first_instructions(event)
+    if part == 1:
+        restored = edit_state(event, lambda state: begin_compact(event, state, text, source))
+        if text is None:
+            text = restored
+    elif text is None:
+        text = edit_state(event, lambda state: state.get("instructions"))
     if not isinstance(text, str) or not text:
         return None
 
@@ -208,7 +294,7 @@ def tool_uses(row):
 
 
 def scan_transcript(event):
-    before, after, attached, files = {}, {}, set(), set()
+    before, after, attached, files, skills = {}, {}, set(), {}, {}
     compacted = False
     try:
         markers = ('"compact_boundary"', '"Skill"', '"attachment"')
@@ -219,6 +305,7 @@ def scan_transcript(event):
                 after.clear()
                 attached.clear()
                 files.clear()
+                skills.clear()
                 compacted = True
             elif row_type == "assistant":
                 for call in tool_uses(row):
@@ -236,18 +323,21 @@ def scan_transcript(event):
                             attached.add(name)
                         content = fields(skill).get("content")
                         if isinstance(content, str):
-                            first_line = content.partition("\n")[0]
+                            first_line, _, body = content.partition("\n")
                             for base in skill_bases(first_line, cwd):
-                                path = real_path(base / "SKILL.md")
-                                if path is not None:
-                                    files.add(markdown_identity(path))
+                                skills[base / "SKILL.md"] = body
                 elif kind == "file" and isinstance(attachment.get("filename"), str):
                     path = real_path(attachment["filename"], cwd)
                     if path is not None:
-                        files.add(markdown_identity(path))
+                        file = fields(fields(attachment.get("content")).get("file"))
+                        count, total = file.get("numLines"), file.get("totalLines")
+                        content = file.get("content")
+                        if (file.get("startLine") == 1 and isinstance(total, int) and count == total
+                                and not file.get("truncatedByTokenCap") and isinstance(content, str)):
+                            files.setdefault(markdown_identity(path), set()).add(content)
     except (OSError, UnicodeDecodeError):
         return None
-    return Transcript(before, after, attached, files)
+    return Transcript(before, after, attached, files, skills)
 
 
 def short_name(name):
@@ -268,22 +358,49 @@ def missing_skills(before, restored):
     return [name for name in missing if name not in qualified_short_names]
 
 
-def check_skills_reinvoked(event, transcript, state):
+def check_skills_reinvoked(event, transcript, state, reading):
     if event["tool_name"] in COMPACT_EXEMPT_TOOLS:
         return None
-    if transcript is None and state is not None:
-        missing = missing_skills(state["before"], state["after"])
-    elif transcript is not None:
+    if transcript is not None:
         missing = missing_skills(transcript.before, transcript.attached | transcript.after.keys())
     else:
+        missing = missing_skills(state["before"], state["after"]) if state is not None else []
+    if not missing:
         return None
-    if missing:
-        names = "、".join(missing)
-        return (
-            "会話が compact された後、前に呼んだ skill がありません。"
-            f"Skill ツールで「{names}」を呼び直してから続けてください。"
-        )
-    return None
+
+    bases, manifests, paths = {}, {}, {}
+    if transcript is not None:
+        transcript_skill_bases(event, bases)
+    bases.update((state or {}).get("skill_paths", {}))
+    for name in missing:
+        base = bases.get(name)
+        if base is None:
+            candidates = {base for recorded, base in bases.items() if not missing_skills([name], {recorded})}
+            if len(candidates) == 1:
+                base = candidates.pop()
+        if base is not None:
+            path = Path(base) / "SKILL.md"
+            current = real_path(current_markdown(markdown_identity(path), path, manifests))
+            if current is not None:
+                paths[name] = current
+
+    reads = {Path(path) for path in (state or {}).get("skill_reads", [])}
+    if paths and transcript is not None:
+        reads.update(transcript_reads(event, {path.parent for path in paths.values()}, after_boundary=True))
+    missing = [name for name in missing if paths.get(name) not in reads]
+    if not missing:
+        return None
+    if reading is not None and any(paths.get(name) == reading for name in missing):
+        return None
+
+    names = "、".join(missing)
+    known = "、".join(str(paths[name]) for name in missing if name in paths)
+    read_hint = f"（{known}）" if known else ""
+    return (
+        "会話が compact された後、前に呼んだ skill がありません。"
+        f"Skill ツールで「{names}」を呼び直してから続けてください。"
+        f"対応する SKILL.md{read_hint} を Read で全文読む方法でも続けられます。"
+    )
 
 
 def real_path(path, cwd=None):
@@ -347,23 +464,30 @@ def skill_bases(content, cwd):
                 yield path
 
 
-def transcript_skill_bases(event):
-    calls = set()
+def transcript_skill_bases(event, named=None):
+    calls, bases = {}, set()
     try:
         for row in transcript_entries(event, ('"Skill"', 'Base directory for this skill')):
             content = fields(row.get("message")).get("content")
             cwd = row.get("cwd") or event.get("cwd")
             if row.get("type") == "assistant":
-                calls.update(call["id"] for call in tool_uses(row) if call.get("name") == "Skill" and call.get("id"))
+                for call in tool_uses(row):
+                    if call.get("name") == "Skill" and call.get("id"):
+                        calls[call["id"]] = fields(call.get("input")).get("skill")
             elif row.get("type") == "user":
                 if row.get("isMeta") is True:
-                    yield from skill_bases(content, cwd)
+                    bases.update(skill_bases(content, cwd))
                 for block in content if isinstance(content, list) else []:
                     if (fields(block).get("type") == "tool_result" and not block.get("is_error")
                             and block.get("tool_use_id") in calls):
-                        yield from skill_bases(block.get("content"), cwd)
+                        name = calls[block["tool_use_id"]]
+                        for base in skill_bases(block.get("content"), cwd):
+                            if named is not None and isinstance(name, str):
+                                named[name] = str(base)
+                            bases.add(base)
     except (OSError, UnicodeError):
-        return
+        pass
+    return bases
 
 
 def record_skill(event, args, response):
@@ -378,11 +502,12 @@ def record_skill(event, args, response):
     def change(state):
         state["after"][name] = None
         bases = set(state["skill_bases"])
-        for base in skill_bases(content, event.get("cwd")):
-            bases.add(str(base))
-            path = real_path(base / "SKILL.md")
-            if path is not None:
-                mark_delivered(state, path, recorded_only=True)
+        for text in text_blocks(content):
+            first_line, _, body = text.partition("\n")
+            for base in skill_bases(first_line, event.get("cwd")):
+                bases.add(str(base))
+                state.setdefault("skill_paths", {})[name] = str(base)
+                mark_delivered(state, base / "SKILL.md", skill_body=body)
         state["skill_bases"] = sorted(bases)
 
     edit_state(event, change)
@@ -440,6 +565,50 @@ def bash_output(response, command, cwd):
     return stdout, None
 
 
+def transcript_reads(event, roots, *, after_boundary=False):
+    calls, manifests = {}, {}
+    recent = []
+    compacted = not after_boundary
+    try:
+        for row in transcript_entries(event, ('"Read"', '"Bash"', '"tool_result"', '"compact_boundary"')):
+            if after_boundary and row.get("type") == "system" and row.get("subtype") == "compact_boundary":
+                recent.clear()
+                calls.clear()
+                compacted = True
+            if not compacted:
+                continue
+            cwd = row.get("cwd") or event.get("cwd")
+            if row.get("type") == "assistant":
+                for call in tool_uses(row):
+                    if call.get("name") in ("Read", "Bash") and call.get("id"):
+                        calls[call["id"]] = call, cwd
+            if row.get("type") != "user":
+                continue
+            content = fields(row.get("message")).get("content")
+            result = fields(row.get("toolUseResult"))
+            if result.get("is_error") or result.get("isError") or result.get("success") is False:
+                continue
+            for block in content if isinstance(content, list) else []:
+                if fields(block).get("type") != "tool_result" or block.get("is_error"):
+                    continue
+                match = calls.pop(block.get("tool_use_id"), None)
+                if match is None:
+                    continue
+                call, call_cwd = match
+                args = fields(call.get("input"))
+                if call["name"] == "Read":
+                    if not isinstance(fields(result.get("file")).get("totalLines"), int):
+                        continue
+                    path = whole_read(args, result, call_cwd or cwd)
+                else:
+                    path = bash_output(result, args.get("command") or "", call_cwd or cwd)[1]
+                if markdown_path(path, roots):
+                    recent.append(path if after_boundary else current_markdown(markdown_identity(path), path, manifests))
+    except (OSError, UnicodeError):
+        pass
+    return recent
+
+
 def bash_paths(command, cwd, roots):
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
@@ -490,21 +659,30 @@ def record_bash(args, response, cwd, roots):
     ]
 
 
-def mark_delivered(state, path, *, recorded_only=False):
-    files = state["files"]
+def mark_delivered(state, path, *, shown=None, skill_body=None):
     key = str(path)
     identity = markdown_identity(path)
-    matching = [key] if key in files else []
-    if isinstance(identity, SyncedFile):
-        matching = [old for old in files if markdown_identity(Path(old)) == identity]
-    if recorded_only and not matching:
-        return
-    for old in matching:
-        if old != key:
-            del files[old]
-    files[key] = True
-    if (state.get("sending") or {}).get("key") in matching:
-        state.pop("sending", None)
+    value = STALE_IN_CONTEXT
+    try:
+        text = shown if isinstance(shown, str) else path.read_bytes().decode("utf-8")
+        if skill_body is None:
+            value = digest(text)
+        else:
+            rendered = SKILL_FRONTMATTER.sub("", text, count=1).strip().replace("${CLAUDE_SKILL_DIR}", str(path.parent))
+            if skill_prefix_length(skill_body, rendered) == len(rendered):
+                value = digest(text)
+    except (OSError, UnicodeError):
+        pass
+    for ledger in (state["files"], state.get("skill_md", {})):
+        matching = [old for old in ledger if markdown_identity(Path(old)) == identity]
+        if not matching and (ledger is not state["files"] or skill_body is not None):
+            continue
+        for old in matching:
+            del ledger[old]
+        ledger[key] = value
+        if (state.get("sending") or {}).get("key") in matching:
+            state.pop("sending", None)
+    publish(state)
 
 
 def record_tool(event):
@@ -525,8 +703,34 @@ def record_tool(event):
         roots = {Path.home().joinpath(".claude", "plugins").resolve()}
         roots.update(Path(base) for base in state["skill_bases"])
         roots.update(transcript_skill_bases(event))
-        for path in recorder(args, result, event.get("cwd"), roots):
-            mark_delivered(state, path)
+        cwd = event.get("cwd")
+        stdout, cat = bash_output(result, args.get("command", ""), cwd) if tool == "Bash" else (None, None)
+        if "compact" in state:
+            if tool == "Read":
+                file = fields(result.get("file"))
+                skill_read = whole_read(args, result, cwd) if isinstance(file.get("totalLines"), int) else None
+            else:
+                skill_read = cat
+            if skill_read is not None and skill_read.name == "SKILL.md" and markdown_path(skill_read, roots):
+                reads = state.setdefault("skill_reads", [])
+                if str(skill_read) not in reads:
+                    reads.append(str(skill_read))
+                if tool == "Bash":
+                    current = current_markdown(markdown_identity(skill_read), skill_read, {})
+                    if real_path(current) == skill_read:
+                        mark_delivered(state, skill_read, shown=stdout)
+                    return
+        paths = recorder(args, result, cwd, roots)
+        if not paths:
+            return
+        if tool == "Read":
+            path = paths[0]
+            current = current_markdown(markdown_identity(path), path, {})
+            if "compact" not in state or real_path(current) == path:
+                mark_delivered(state, path, shown=fields(result.get("file")).get("content"))
+        else:
+            for path in paths:
+                mark_delivered(state, path, shown=stdout if path == cat else None)
 
     edit_state(event, change)
 
@@ -559,41 +763,128 @@ def chunks(text, budget):
     return parts or [""]
 
 
-def header(path, index, total):
+def header(path, index, total, skill, continuation):
+    if skill:
+        instructions = "付け直された本文の続きです。" if continuation else "付け直された本文の代わりに、これに従ってください。"
+        return (
+            f"hook が skill の現在の本文を差し込みます（{index}/{total}、{path}）。"
+            f"{instructions}Base directory は {path.parent} です。\n\n"
+        )
     return (
         f"hook が plugin の現在の Markdown を差し込みます（{index}/{total}、{path}）。"
         "前に読んだものの代わりに、これに従ってください。\n\n"
     )
 
 
-def inject(state, attached):
-    files = state["files"]
+def skill_prefix_length(attached, current):
+    body, truncated, _ = attached.partition(SKILL_TRUNCATION)
+    body = body.strip()
+    parts = SKILL_PLACEHOLDER.split(current)
+    first, last = parts[0], parts[-1]
+    if truncated:
+        if first.startswith(body):
+            return len(body)
+        if len(parts) == 1 or not body.startswith(first):
+            return None
+        remaining = body[len(first):]
+        for token, literal in zip(SKILL_PLACEHOLDER.finditer(current), parts[1:]):
+            if not literal:
+                continue
+            _, found, tail = remaining.partition(literal)
+            if not found:
+                for length in range(min(len(remaining), len(literal) - 1), 0, -1):
+                    if remaining.endswith(literal[:length]):
+                        return token.end() + length
+                return None
+            remaining = tail
+            if not remaining:
+                return token.end() + len(literal)
+        return None
+
+    without_args = re.sub(r"(?:^|\n)ARGUMENTS: [^\n]*\Z", "", body).rstrip()
+    for shown in (body, without_args):
+        if len(parts) == 1:
+            if shown == current:
+                return len(current)
+        elif shown.startswith(first) and shown.endswith(last) and len(shown) >= len(first) + len(last):
+            remaining = shown[len(first):len(shown) - len(last)]
+            for literal in filter(None, parts[1:-1]):
+                _, found, tail = remaining.partition(literal)
+                if not found:
+                    break
+                remaining = tail
+            else:
+                return len(current)
+    return None
+
+
+def inject(state, transcript, reading):
+    attached = transcript.files if transcript is not None else {}
+    skills = {markdown_identity(path): (path, body) for path, body in transcript.skills.items()} if transcript else {}
+    files, skill_md = state["files"], state.get("skill_md", {})
+    recorded = {markdown_identity(Path(key)): (files, key) for key in files}
+    compacted = "compact" in state
+    if compacted:
+        known = {markdown_identity(Path(key)) for key in skill_md}
+        source = state["compact"]["instructions"]["path"]
+        source_path = real_path(source) if source else None
+        if source_path is not None:
+            known.add(markdown_identity(source_path))
+        for identity, (path, _) in skills.items():
+            if identity not in known:
+                skill_md[str(path)] = None
+    recorded.update((markdown_identity(Path(key)), (skill_md, key)) for key in skill_md)
     sending = state.get("sending") or {}
-    recorded = {markdown_identity(Path(key)): key for key in files}
     manifests = {}
     texts = []
-    for identity, key in recorded.items():
-        if files[key]:
+    deferred_chunk = False
+    for identity, (ledger, key) in recorded.items():
+        value = ledger[key]
+        if value is not None and not (value is True and compacted):
             continue
-        if identity in attached:
-            files[key] = True
-            continue
+        skill = identity in skills
+        if ledger is skill_md and not skill and identity not in attached:
+            continue  # The Skill re-call request owns it.
         path = current_markdown(identity, Path(key), manifests)
+        if reading is not None and real_path(path) == reading:
+            deferred_chunk |= sending.get("key") == key
+            continue
         try:
             content = path.read_bytes().decode("utf-8")
         except (OSError, UnicodeError):
             continue
+        version = digest(content)
+        if content in attached.get(identity, ()):
+            ledger[key] = version
+            continue
+        if ledger is skill_md and not skill:
+            continue
+        notice = None
+        continuation = False
+        if path.name == "SKILL.md":
+            if skill:
+                content = SKILL_FRONTMATTER.sub("", content, count=1).strip()
+            content = content.replace("${CLAUDE_SKILL_DIR}", str(path.parent))
+            if skill:
+                prefix = skill_prefix_length(skills[identity][1], content)
+                if prefix == len(content):
+                    ledger[key] = version
+                    continue
+                if prefix is not None:
+                    content = content[prefix:]
+                    continuation = True
+            if SKILL_PLACEHOLDER.search(content):
+                notice = f"Skill ツールで {path} を呼び直して、本文の引数を展開してください。"
         # 見出しも上限に含める。分割数は本文の UTF-16 単位数を超えない。
         size = max(1, units(content))
-        budget = CHUNK_CHARS - units(header(path, size, size))
+        budget = CHUNK_CHARS - units(header(path, size, size, skill, continuation))
         if budget < 2:
             continue
-        parts = chunks(content, budget)
-        version = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        parts = [notice] if notice else chunks(content, budget)
         same = (sending.get("key") == key and sending.get("path", key) == str(path)
                 and sending.get("version") == version)
         index = sending["next"] if same and sending["next"] < len(parts) else 0
-        text = header(path, index + 1, len(parts)) + parts[index]
+        text = notice or header(path, index + 1, len(parts), skill, continuation) + parts[index]
         joined = "\n\n".join(texts + [text])
         if texts and (units(joined) > CHUNK_CHARS or joined.count("\n") >= CHUNK_LINES + 10):
             break
@@ -601,21 +892,35 @@ def inject(state, attached):
         if index + 1 < len(parts):
             state["sending"] = {"key": key, "path": str(path), "version": version, "next": index + 1}
             return joined
-        files[key] = True
-    state.pop("sending", None)
+        ledger[key] = (STALE_IN_CONTEXT if skill else False) if notice else version
+    if not deferred_chunk:
+        state.pop("sending", None)
     return "\n\n".join(texts)
 
 
 def pre_tool_use(event):
     transcript = scan_transcript(event)
+    tool, args, cwd = event["tool_name"], fields(event.get("tool_input")), event.get("cwd")
+    reading = None
+    if tool == "Read":
+        reading = whole_read(args, {}, cwd)
+    elif tool == "Bash":
+        _, cat = bash_output({"stdout": ""}, args.get("command", ""), cwd)
+        if cat is not None and cat.name == "SKILL.md":
+            reading = cat
 
     def change(state):
-        missing = check_skills_reinvoked(event, None, state) if transcript is None else None
-        return inject(state, transcript.files if transcript else set()), missing
+        missing = check_skills_reinvoked(event, transcript, state, reading)
+        files, skills = state["files"].copy(), state.get("skill_md", {}).copy()
+        context = inject(state, transcript, reading)
+        if files != state["files"] or skills != state.get("skill_md", {}):
+            publish(state)
+        return context, missing
 
-    context, reason = edit_state(event, change) or (None, None)
-    if transcript is not None:
-        reason = check_skills_reinvoked(event, transcript, None)
+    result = edit_state(event, change)
+    context, reason = result or (None, None)
+    if result is None:
+        reason = check_skills_reinvoked(event, transcript, None, reading)
     if context and event["tool_name"] in REPLY_TOOLS - SHOWN_WHILE_CALLING:
         reason = f"{reason}\n{DENY_REASON}" if reason else DENY_REASON
     output = {"hookEventName": "PreToolUse"}
