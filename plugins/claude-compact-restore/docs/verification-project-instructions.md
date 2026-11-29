@@ -108,7 +108,7 @@ auto compact は manual compact と違い、最後の assistant メッセージ�
 - compact の境目の数は、送った `/compact` の数とすべて一致した（auto compact は 1〜3回起きた）。
 - 何も入れない実行の記録には hook 由来の attachment が 1件も無かった。全文を入れ直す実行では `hook_additional_context` が compact の回数だけ付き、ほかの hook が入れた文脈は 0件であった。
 - `CLAUDE.md` などの `instructions` attachment は、利用者の既定の環境で実行した記録だけに付いていた。
-- 場面の設計中に捨てた無効な実行（返信の形だけの規則だった最初の場面、文脈が増えず auto compact が起きなかった初期の試しなど）は集計に含めていない。
+- 場面の設計中に捨てた無効な実行（返信の形だけの規則だった最初の場面、文脈が増えず auto compact が起きなかった初期に動かした回など）は集計に含めていない。
 
 ## 同じ測定で比べて補わないことにした物
 

@@ -80,7 +80,7 @@ test("ボタンで論点が切り替わり、スクリプトが動かなくて�
   }
 });
 
-test("2行の矢印の文字も、1つの text に tspan で書けば札は1枚で2行を覆う", { skip: !chromium && "playwright が無い" }, async () => {
+test("2行の矢印の文字も、1つの text に tspan で書けば fs-pill は1つで2行を覆う", { skip: !chromium && "playwright が無い" }, async () => {
   const arrow = (label) => `<svg viewBox="0 0 300 120"><g data-box="a"><rect x="10" y="10" width="60" height="30"/><text x="20" y="30">A</text></g><g data-box="b"><rect x="230" y="10" width="60" height="30"/><text x="240" y="30">B</text></g><g data-arrow="x"><path d="M70 60 L230 60"/>${label}</g></svg>`;
   const pillHeight = async (svg) => {
     const spec = { title: "t", svg, steps: [{ name: "n1", focus: ["x"], point: "p" }, { name: "n2", focus: ["a"], point: "q" }] };
