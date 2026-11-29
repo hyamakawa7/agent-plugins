@@ -50,8 +50,7 @@ Claude Code は hook 1つの追加の文脈を UTF-16 の単位で 10,000 文字
   - Claude Code か `Skill` ツールで本文が戻った skill の `SKILL.md`（同じ本文が2回入らないようにするため）。最後の `compact_boundary` の行の後の `invoked_skills` の attachment で付け直された skill については `skills[].content` の1行目の `Base directory for this skill:` の行が示すフォルダの `SKILL.md` を、compact の後に `Skill` ツールで呼び直した skill についてはその `SKILL.md` を除く。
 - その `PreToolUse` の tool が戻す対象のファイルを `offset`・`limit` なしの `Read` で読むときは、`Read` の結果と差し込みで同じ本文が2回入らないようにそのファイルを差し込まない。`Read` の結果が全文なら `PostToolUse` で戻ったと数え、`Read` が止められたか一部だけのときは次の `PreToolUse` で差し込む。
 - transcript が読めないときは、戻す対象を全部差し込む。
-- 差し込み終わるまで、返信の tool（`mcp__hearthbot__message_coordinator`、`mcp__hearthbot__message_thread`、`mcp__hearthbot__edit_message`、`mcp__hearthbot__request_decision`、`mcp__hearthbot__no_reply_needed`、`mcp__hearthbot__start_thread`）と `Agent` の呼び出しを止め、差し込んだ内容に従って見直してからもう一度呼ぶよう求める。
-- `mcp__hearthbot__post_message` と `mcp__hearthbot__post_widget` は止めず、差し込みだけを行う（呼び出し中に本文が画面に出る tool で、止めると本文が消えるため）。それ以外の tool も止めない。
+- どの tool の呼び出しも止めない。hook は `additionalContext` で文脈を足すだけで、`permissionDecision` は返さない（ほかの hook が止める操作と重なって、どの tool も呼べなくなるのを避けるため）。
 
 ### 測定結果
 
@@ -89,12 +88,12 @@ Claude Code の中のどの処理を直すべきかは外からは分からな�
 
 この処理はどの Claude Code でも使える。対象はすべての skill である。
 
-`PreToolUse` の hook が transcript を読み、最後の `compact_boundary` の行より前に `Skill` ツールで呼んだ skill のうち、次の両方を満たす物について `Skill` ツールでの呼び直しを求める。
+`PreToolUse` の hook が transcript を読み、最後の `compact_boundary` の行より前に `Skill` ツールで呼んだ skill のうち、次の両方を満たす物について、`Skill` ツールでの呼び直しか `SKILL.md` の `Read` を勧める。
 
 - 境目の後の `invoked_skills` に無い
 - 境目の後に呼び直されてもいない
 
-呼び直すまで tool の呼び出しを止める。止めないのは `Skill`、`ToolSearch`、`mcp__hearthbot__post_message`、`mcp__hearthbot__post_widget` である。名前は `plugin:skill` の形と、`:` より後ろの名前のどちらで呼んでも同じ skill として照合する。サブエージェントの呼び出しは対象外である。
+これは tool の呼び出しを止めず、`additionalContext` に知らせを足すだけである。知らせは1回の compact ごとに、同じ skill の組み合わせで1回だけ出す（`Skill` と `ToolSearch` の呼び出しでは出さない）。状態ファイルを使えないときは毎回出す。名前は `plugin:skill` の形と、`:` より後ろの名前のどちらで呼んでも同じ skill として照合する。サブエージェントの呼び出しは対象外である。
 
 transcript のファイルが無いときは、`PostToolUse` で記録した `Skill` ツールの呼び出しを使い、compact の後に呼び直されていない物を全部求める（Claude Code が付け直したかが分からないため）。
 

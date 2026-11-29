@@ -34,16 +34,7 @@ SKILL_FRONTMATTER = re.compile(r"\A---[^\S\n]*\n.*?^---[^\S\n]*(?:\n|\Z)", re.M 
 SKILL_PLACEHOLDER = re.compile(r"\$ARGUMENTS(?:\[\d+\])?|\$\d+|\$\{[A-Za-z_][A-Za-z_0-9]*\}")
 SKILL_TRUNCATION = "[... skill content truncated for compaction"
 STALE_IN_CONTEXT = ""
-REPLY_TOOLS = {"mcp__hearthbot__" + name for name in (
-    "post_message", "edit_message", "message_thread", "message_coordinator", "request_decision", "no_reply_needed",
-    "start_thread", "post_widget",
-)} | {"Agent"}
-SHOWN_WHILE_CALLING = {"mcp__hearthbot__post_message", "mcp__hearthbot__post_widget"}
-COMPACT_EXEMPT_TOOLS = {"Skill", "ToolSearch"} | SHOWN_WHILE_CALLING
-DENY_REASON = (
-    "読んだ plugin の現在の Markdown を、この呼び出しに差し込みました。"
-    "差し込んだ内容に従って見直してから、もう一度呼んでください。"
-)
+COMPACT_EXEMPT_TOOLS = {"Skill", "ToolSearch"}
 
 
 class Transcript(NamedTuple):
@@ -194,6 +185,7 @@ def begin_compact(event, state, text, source):
     state["before"].update(state["after"])
     state["after"].clear()
     state.pop("skill_reads", None)
+    state.pop("skill_notice", None)
     if text is None:
         text = state.get("instructions")
     state["compact"] = {
@@ -396,10 +388,10 @@ def check_skills_reinvoked(event, transcript, state, reading):
     names = "、".join(missing)
     known = "、".join(str(paths[name]) for name in missing if name in paths)
     read_hint = f"（{known}）" if known else ""
-    return (
-        "会話が compact された後、前に呼んだ skill がありません。"
-        f"Skill ツールで「{names}」を呼び直してから続けてください。"
-        f"対応する SKILL.md{read_hint} を Read で全文読む方法でも続けられます。"
+    return tuple(sorted(missing)), (
+        f"会話が compact された後、前に呼んだ skill「{names}」が付け直されていません。"
+        "Skill ツールで呼び直すか、"
+        f"対応する SKILL.md{read_hint} を Read で全文読んで、本文を読み込み直してください。"
     )
 
 
@@ -911,6 +903,12 @@ def pre_tool_use(event):
 
     def change(state):
         missing = check_skills_reinvoked(event, transcript, state, reading)
+        if missing is not None:
+            key = list(missing[0])
+            if state.get("skill_notice") == key:
+                missing = None
+            else:
+                state["skill_notice"] = key
         files, skills = state["files"].copy(), state.get("skill_md", {}).copy()
         context = inject(state, transcript, reading)
         if files != state["files"] or skills != state.get("skill_md", {}):
@@ -918,17 +916,13 @@ def pre_tool_use(event):
         return context, missing
 
     result = edit_state(event, change)
-    context, reason = result or (None, None)
+    context, missing = result or (None, None)
     if result is None:
-        reason = check_skills_reinvoked(event, transcript, None, reading)
-    if context and event["tool_name"] in REPLY_TOOLS - SHOWN_WHILE_CALLING:
-        reason = f"{reason}\n{DENY_REASON}" if reason else DENY_REASON
-    output = {"hookEventName": "PreToolUse"}
-    if context:
-        output["additionalContext"] = context
-    if reason:
-        output.update(permissionDecision="deny", permissionDecisionReason=reason)
-    return output if context or reason else None
+        missing = check_skills_reinvoked(event, transcript, None, reading)
+    texts = [text for text in (context, missing[1] if missing else None) if text]
+    if not texts:
+        return None
+    return {"hookEventName": "PreToolUse", "additionalContext": "\n\n".join(texts)}
 
 
 def main():

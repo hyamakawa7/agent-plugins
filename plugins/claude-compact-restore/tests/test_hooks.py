@@ -107,14 +107,15 @@ class HookTests(unittest.TestCase):
         path.write_bytes(content.encode("utf-8"))
         return path
 
-    def assert_denied_for(self, output, name):
+    def assert_notice_for(self, output, name):
         self.assertIsNotNone(output)
         self.assertEqual(output["hookEventName"], "PreToolUse")
-        self.assertEqual(output["permissionDecision"], "deny")
-        reason = output["permissionDecisionReason"]
-        for fragment in ("compact", "Skill", "呼び直し", name):
-            self.assertIn(fragment, reason)
-        return reason
+        for key in ("permissionDecision", "permissionDecisionReason"):
+            self.assertNotIn(key, output)
+        notice = output["additionalContext"]
+        for fragment in ("compact", "Skill", "Read", "付け直されていません", name):
+            self.assertIn(fragment, notice)
+        return notice
 
     def test_hook_registrations(self):
         self.assertEqual(set(self.hooks), {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"})
@@ -184,11 +185,12 @@ class HookTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes().decode("utf-8"), text)
                 self.assertIsNone(second)
 
-    def test_denies_only_missing_skill_until_recalled(self):
+    def test_notifies_only_missing_skill_once_until_recalled(self):
         rows = [calls("orchard:prune", "harvest"), BOUNDARY, attached("harvest")]
         self.write_transcript(*rows)
-        reason = self.assert_denied_for(self.pre(), "orchard:prune")
+        reason = self.assert_notice_for(self.pre(), "orchard:prune")
         self.assertNotIn("harvest", reason)
+        self.assertIsNone(self.pre())
         self.write_transcript(*rows, calls("prune"))
         self.assertIsNone(self.pre())
 
@@ -204,15 +206,35 @@ class HookTests(unittest.TestCase):
 
         args = {"file_path": str(current)}
         self.assertIsNone(self.pre("Read", tool_input=args))
-        reason = self.assert_denied_for(self.pre("Read", tool_input={**args, "limit": 1}), name)
+        reason = self.assert_notice_for(self.pre("Read", tool_input={**args, "limit": 1}), name)
         self.assertIn("Read", reason)
         self.assertIn(str(current), reason)
-        self.assert_denied_for(self.pre("Read", tool_input={"file_path": str(old)}), name)
+        self.assertIsNone(self.pre("Read", tool_input={"file_path": str(old)}))
         result = {"file": {"startLine": 1, "numLines": 1, "totalLines": 1, "content": "current skill"}}
         self.post("Read", args, result)
         self.assertIsNone(self.pre("Bash"))
         self.compact()
-        self.assert_denied_for(self.pre("Bash"), name)
+        self.assert_notice_for(self.pre("Bash"), name)
+
+    def test_missing_skill_never_blocks_any_tool_even_when_read_path_differs(self):
+        account = self.plugins / "synced/account"
+        base = self.write(account / "example/skills/prune/SKILL.md", "skill body").parent
+        older = self.write(account / "example~g1/skills/prune/SKILL.md", "older generation body")
+        name = "example:prune"
+        self.post("Skill", {"skill": name}, {"content": f"Base directory for this skill: {base}\nskill body"})
+        self.write_transcript(calls(name), BOUNDARY)
+        self.compact()
+
+        read_older = {"file_path": str(older)}
+        notices = 0
+        for tool, args in (("Read", read_older), ("Bash", {"command": "ls"}),
+                           ("mcp__hearthbot__no_reply_needed", {}), (REPLY, {})):
+            with self.subTest(tool=tool):
+                output = self.pre(tool, tool_input=args)
+                for key in ("permissionDecision", "permissionDecisionReason"):
+                    self.assertNotIn(key, output or {})
+                notices += name in (output or {}).get("additionalContext", "")
+        self.assertEqual(notices, 1)
 
     def test_missing_skill_can_be_recovered_by_a_whole_cat(self):
         path = self.write(self.plugins / "example/skills/prune/SKILL.md", "skill body")
@@ -224,14 +246,14 @@ class HookTests(unittest.TestCase):
         args = {"command": f"cat {shlex.quote(str(path))}"}
         self.assertIsNone(self.pre("Bash", tool_input=args))
         self.post("Bash", args, {"stdout": "skill body", "stdoutTruncated": True})
-        self.assert_denied_for(self.pre("Read"), name)
+        self.assert_notice_for(self.pre("Read"), name)
         self.post("Bash", args, {"stdout": "skill body"})
         self.assertIsNone(self.pre("Read"))
 
     def test_malformed_transcript_row_does_not_require_reattached_skill(self):
         self.post("Skill", {"skill": "orchard:prune"})
         self.compact()
-        self.assert_denied_for(self.pre(), "orchard:prune")
+        self.assert_notice_for(self.pre(), "orchard:prune")
         self.write_transcript(calls("orchard:prune"), BOUNDARY, attached("orchard:prune"))
         with self.transcript.open("a", encoding="utf-8") as transcript:
             transcript.write('{"type": "attachment", "attachment":')
@@ -241,7 +263,7 @@ class HookTests(unittest.TestCase):
         rows = [calls("orchard:prune"), BOUNDARY, attached("orchard:prune"),
                 calls("orchard:graft", "harvest"), BOUNDARY, attached("harvest")]
         self.write_transcript(*rows)
-        reason = self.assert_denied_for(self.pre(), "orchard:prune")
+        reason = self.assert_notice_for(self.pre(), "orchard:prune")
         self.assertIn("orchard:graft", reason)
         self.assertNotIn("harvest", reason)
         self.write_transcript(calls("orchard:prune"))
@@ -253,30 +275,31 @@ class HookTests(unittest.TestCase):
         self.write_transcript(calls("prune"), BOUNDARY, attached("orchard:prune"))
         self.assertIsNone(self.pre())
         self.write_transcript(calls("a:review", "b:review", "review"), BOUNDARY, attached("b:review"))
-        reason = self.assert_denied_for(self.pre(), "a:review")
+        reason = self.assert_notice_for(self.pre(), "a:review")
         self.assertNotIn("b:review", reason)
 
-    def test_exempt_tools_pass_even_with_missing_skill(self):
+    def test_notice_is_skipped_for_skill_and_tool_search_and_never_denies(self):
         self.write_transcript(calls("orchard:prune"), BOUNDARY)
-        for tool in ("Skill", "ToolSearch", POST_MESSAGE, POST_WIDGET):
+        for tool in ("Skill", "ToolSearch"):
             with self.subTest(tool=tool):
                 self.assertIsNone(self.pre(tool))
-        self.assert_denied_for(self.pre(), "orchard:prune")
+        self.assert_notice_for(self.pre(POST_MESSAGE), "orchard:prune")
+        self.assertIsNone(self.pre(POST_WIDGET))
 
     def test_missing_or_unreadable_transcript_uses_recorded_skill_calls(self):
         self.assertIsNone(self.post("Skill", {"skill": "orchard:prune"}, {"commandName": "prune"}))
         self.assertIsNone(self.post("Skill", {"skill": "orchard:graft"}))
         self.assertIsNone(self.pre())
         self.compact()
-        self.assertIn("orchard:graft", self.assert_denied_for(self.pre(), "orchard:prune"))
+        self.assertIn("orchard:graft", self.assert_notice_for(self.pre(), "orchard:prune"))
         self.assertIsNone(self.pre(POST_MESSAGE))
         self.post("Skill", {"skill": "prune"})
         self.transcript.write_bytes(b"\xff")
-        self.assertNotIn("prune", self.assert_denied_for(self.pre(), "orchard:graft"))
+        self.assertNotIn("prune", self.assert_notice_for(self.pre(), "orchard:graft"))
         self.post("Skill", {"skill": "graft"})
         self.assertIsNone(self.pre())
         self.compact()
-        self.assertIn("orchard:graft", self.assert_denied_for(self.pre(), "orchard:prune"))
+        self.assertIn("orchard:graft", self.assert_notice_for(self.pre(), "orchard:prune"))
 
     def test_obsolete_configuration_is_ignored(self):
         config = {"instructions": str(self.home / "obsolete.md"), "skills": []}
@@ -287,7 +310,7 @@ class HookTests(unittest.TestCase):
                         CLAUDE_COMPACT_RESTORE_SKILLS="unrelated:*")
         self.write_transcript(calls("prune"), BOUNDARY)
         self.assertEqual(self.compact(), (None, None))
-        self.assert_denied_for(self.pre(), "prune")
+        self.assert_notice_for(self.pre(), "prune")
 
     def test_only_eligible_whole_markdown_returns_with_current_text(self):
         installed = self.write(self.plugins / "plugin/guide.md", "previous guide")
@@ -463,7 +486,7 @@ class HookTests(unittest.TestCase):
         self.compact()
         self.assertIsNone(self.pre())
 
-    def test_long_markdown_is_delivered_across_calls_without_stopping_visible_replies(self):
+    def test_long_markdown_is_delivered_across_calls_without_stopping_any_tool(self):
         text = "📝" * 10000 + "\nlast line"
         path = self.write(self.plugins / "long.md", text)
         self.post_read(path)
@@ -472,11 +495,8 @@ class HookTests(unittest.TestCase):
         for index, tool in enumerate((REPLY, POST_MESSAGE, POST_WIDGET), 1):
             output = self.pre(tool)
             self.assertEqual(output["hookEventName"], "PreToolUse")
-            if tool == REPLY:
-                self.assertEqual(output["permissionDecision"], "deny")
-                self.assertIn("もう一度呼んでください", output["permissionDecisionReason"])
-            else:
-                self.assertNotIn("permissionDecision", output)
+            self.assertNotIn("permissionDecision", output)
+            self.assertNotIn("permissionDecisionReason", output)
             context = output["additionalContext"]
             self.assertLessEqual(len(context.encode("utf-16-le")) // 2, 9000)
             self.assertIn(f"（{index}/3、{path}）", context)
@@ -764,8 +784,10 @@ class HookTests(unittest.TestCase):
             self.assertNotIn("$ARGUMENTS", json.dumps(output))
             notice = (output or {}).get("additionalContext", "")
             if notice:
-                self.assertEqual(len(notice.splitlines()), 1)
-                self.assertIn(path.name, notice)
+                paragraphs = notice.split("\n\n")
+                for paragraph in paragraphs:
+                    self.assertEqual(len(paragraph.splitlines()), 1)
+                self.assertIn(path.name, paragraphs[0])
 
     def test_review_registered_source_is_not_reinjected_as_markdown(self):
         text = "current project rules\n"
