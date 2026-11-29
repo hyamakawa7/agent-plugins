@@ -27,28 +27,21 @@ claude.ai のプロジェクト（Claude Projects）だけにある「プロジ�
 
 Claude Code の compact では PreCompact、要約の作成、SessionStart（`source` が `compact`）、PostCompact の順に処理が進む。利用者がファイルを用意してパスを設定する必要は無い。
 
-`SessionStart`（`source` が `compact`）の hook は次の順にプロジェクト指示を取り出し、前置きを付けて `additionalContext` で出力する。いずれも取れなければ何もしない。
+- `SessionStart`（`source` が `compact`）の hook が、transcript の最初の `user` の行にある `<project-instructions nonce="...">` から同じ nonce の閉じタグ `</project-instructions nonce="...">` までの中身（タグと前後の空白を除く）を取り出し、前置きを付けて `additionalContext` で出力する。nonce が違う閉じタグでは切らない。
+- transcript のファイルが無い環境のために、`UserPromptSubmit` の hook が `prompt` に同じ形のブロックがあれば中身を状態ファイルに保存する（新しい物で上書きする）。transcript から取れないときはこの保存内容を使う。どちらも無ければ何もしない。
+- Claude Code は hook 1つの追加の文脈を UTF-16 の単位で 10,000 文字で切るため、9,000 単位を超えるときは2つの hook に分けて出力する。2つでも入らない長さのときは、全文を状態ファイルと同じフォルダの `<session_id>-instructions.md` に書き、そのファイルを Read で読み直すよう求める文だけを出す。
 
-1. 状態ファイルと同じフォルダの `<session_id>.sources.json` に `{"instructions": {"path": "<絶対パス>"}}` があれば、そのパスが指すファイルの今の全文を使う。このファイルはこの plugin ではなくほかの hook が書く（会話の途中でプロジェクト指示を新しい版に差し替える hook が、元のファイルを知らせるため）。読めないか空のときは次へ進む。
-2. transcript の最初の `user` の行にあるプロジェクト指示のブロックの中身を使う。
-3. transcript から取れないときは、`UserPromptSubmit` の hook が状態ファイルに保存した内容を使う。transcript のファイルが無い環境のために、`UserPromptSubmit` の hook は `prompt` に同じ形のブロックがあれば中身を状態ファイルに保存する（新しい物で上書きする）。
-
-transcript の `user` のテキストや `prompt` からプロジェクト指示のブロックとして数えるのは、テキストの先頭にある `<project-instructions nonce="...">`、または先頭の `<session-context nonce="...">` の中で行頭にある最初の `<project-instructions nonce="...">` から、同じ nonce の閉じタグ `</project-instructions nonce="...">` までの中身（タグと前後の空白を除く）だけである。nonce が違う閉じタグでは切らない。テキストのブロックごとに別々に読み、本文の途中に引用されたタグと、hook が差し込んだ文脈（`hook_additional_context`）の中のタグは数えない。
-
-Claude Code は hook 1つの追加の文脈を UTF-16 の単位で 10,000 文字で切るため、9,000 単位を超えるときは2つの hook に分けて出力する。2つでも入らない長さのときは、全文を状態ファイルと同じフォルダの `<session_id>-instructions.md` に書き、そのファイルを Read で読み直すよう求める文だけを出す。
-
-プロジェクト指示のブロックも `<session_id>.sources.json` の登録も無い会話（claude.ai のプロジェクトを使わない Claude Code）では何もしない。`CLAUDE.md` は対象外である。
+プロジェクト指示のブロックが無い会話（claude.ai のプロジェクトを使わない Claude Code）では何もしない。`CLAUDE.md` は対象外である。
 
 #### 読んだ plugin の Markdown
 
 - `PostToolUse` の hook が全文を読んだ Markdown を状態ファイルに記録する。全文を読んだと数えるのは、`offset`・`limit` なしの `Read` ツールと、Bash の `cat` などで出力にファイルの全文がそのまま出た読み取りである。出力が切り詰められた物や一部だけの読み取りは数えない。
 - 対象は、実パスが `~/.claude/plugins` の下にある Markdown と、`Skill` ツールの結果の `Base directory for this skill:` の行が示すフォルダの下にある Markdown である。`Read` ツールや Bash の `cat` で全文を読んだ `SKILL.md` もほかの Markdown と同じ条件で記録する（`Skill` ツールでは呼べず、`SKILL.md` を `Read` で読む skill があるため）。`Skill` ツールで呼んだだけの skill の `SKILL.md` は2つ目の問題の対処で戻すため、記録しない。
-- `SessionStart`（`compact`）で、状態ファイルに記録した Markdown に加えて、transcript にある全文の読み取り（`offset`・`limit` なしの `Read` ツールと、Bash の `cat` で全文が出た物）も「戻す対象」にする。状態ファイルが無くなっても戻す対象が欠けないようにするためである。
+- `SessionStart`（`compact`）で、記録した Markdown を全部「戻す対象」にする。
 - `PreToolUse` の hook が戻す対象から次の3つを除き、残りのファイルの今の本文を `additionalContext` で差し込む。1回に 9,000 UTF-16 単位まで差し込み、入らない分は次の tool の呼び出しで続ける。差し込みの途中でファイルの内容が変わったときは、今の本文の最初から差し込み直す。
-  - 最後の `compact_boundary` の行の後に、`attachment.type` が `file` でそのパスの attachment があり、行がファイル全体を示していて（`startLine` が 1 で `numLines` が `totalLines` と同じ）、中身が今のファイルの本文と同じ物（Claude Code が今の全文を付け直した物）。パスだけの `compact_file_reference` や、一部だけの物、古い本文の物は付け直されていない物として扱い、今の本文を差し込む。付け直された本文の sha256 は状態ファイルに残す。
+  - 最後の `compact_boundary` の行の後に、`attachment.type` が `file` でそのパスの attachment がある物（Claude Code が全文を付け直した物）。パスだけの `compact_file_reference` は付け直されていない物として扱う。
   - compact の後に同じ見方で全文を読み直した物。
   - Claude Code か `Skill` ツールで本文が戻った skill の `SKILL.md`（同じ本文が2回入らないようにするため）。最後の `compact_boundary` の行の後の `invoked_skills` の attachment で付け直された skill については `skills[].content` の1行目の `Base directory for this skill:` の行が示すフォルダの `SKILL.md` を、compact の後に `Skill` ツールで呼び直した skill についてはその `SKILL.md` を除く。
-- その `PreToolUse` の tool が戻す対象のファイルを `offset`・`limit` なしの `Read` で読むときは、`Read` の結果と差し込みで同じ本文が2回入らないようにそのファイルを差し込まない。`Read` の結果が全文なら `PostToolUse` で戻ったと数え、`Read` が止められたか一部だけのときは次の `PreToolUse` で差し込む。
 - transcript が読めないときは、戻す対象を全部差し込む。
 - 差し込み終わるまで、返信の tool（`mcp__hearthbot__message_coordinator`、`mcp__hearthbot__message_thread`、`mcp__hearthbot__edit_message`、`mcp__hearthbot__request_decision`、`mcp__hearthbot__no_reply_needed`、`mcp__hearthbot__start_thread`）と `Agent` の呼び出しを止め、差し込んだ内容に従って見直してからもう一度呼ぶよう求める。
 - `mcp__hearthbot__post_message` と `mcp__hearthbot__post_widget` は止めず、差し込みだけを行う（呼び出し中に本文が画面に出る tool で、止めると本文が消えるため）。それ以外の tool も止めない。
@@ -94,20 +87,9 @@ Claude Code の中のどの処理を直すべきかは外からは分からな�
 - 境目の後の `invoked_skills` に無い
 - 境目の後に呼び直されてもいない
 
-呼び直すまで tool の呼び出しを止める。止めないのは `Skill`、`ToolSearch`、`mcp__hearthbot__post_message`、`mcp__hearthbot__post_widget` である。名前は `plugin:skill` の形と、`:` より後ろの名前のどちらで呼んでも同じ skill として照合する。サブエージェントの呼び出しは対象外である。
+呼び直すまで tool の呼び出しを止める。止めないのは `Skill`、`ToolSearch`、`mcp__hearthbot__post_message`、`mcp__hearthbot__post_widget` である。名前は `plugin:skill` の形と、`:` より後ろの名前のどちらで呼んでも同じ skill として照合する。すでに `invoked_skills` にある skill は求めないため、本文が二重に入ることはない。サブエージェントの呼び出しは対象外である。
 
 transcript のファイルが無いときは、`PostToolUse` で記録した `Skill` ツールの呼び出しを使い、compact の後に呼び直されていない物を全部求める（Claude Code が付け直したかが分からないため）。
-
-最後の `compact_boundary` の行の後に Claude Code が `invoked_skills` で付け直した skill については、`Skill` ツールが出す形に合わせて、付け直された本文と今の `SKILL.md` を次の条件で比べる。
-
-- 1行目の `Base directory for this skill:` の行、frontmatter、前後の空白を除く。
-- `$ARGUMENTS`、`$ARGUMENTS[n]`、`$n`、`${NAME}` は何にでも合う所として扱う。
-- 最後の `ARGUMENTS: ...` の行は有っても無くてもよい。
-- `[... skill content truncated for compaction` で切られた本文は先頭部分で比べる。
-
-比べた結果が同じなら差し込まない（本文が二重に入ることはない）。違えば（呼んだ後に skill が更新された場合）、frontmatter を除き `${CLAUDE_SKILL_DIR}` を skill のフォルダで埋めた今の本文を1回差し込む。hook では Claude Code が付け直す本文を止められないため、Claude Code が付け直した古い本文も会話に残り、古い本文と今の本文の両方が会話に入る。差し込む見出しには「付け直された本文の代わりに、これに従ってください」と示す。
-
-ただし、今の `SKILL.md` に `Skill` ツールの引数（`$ARGUMENTS`、`$ARGUMENTS[n]`、`$n`、`${NAME}`）が残っていて展開できないときは、本文を差し込まず、`Skill` ツールで呼び直して引数を展開するよう求める1行だけを出す。
 
 ### 観測結果
 
@@ -164,25 +146,7 @@ Claude Code の更新後にこの不具合が残っているかは、会話の�
 
 ## 状態ファイルと hook
 
-状態ファイルは `<一時フォルダ>/claude-compact-restore/<session_id>.json`（Python の `tempfile.gettempdir()` が返すフォルダ）に会話ごとに1つ置く。書き込みは `fcntl` で排他する。テスト用に限り、環境変数 `CLAUDE_COMPACT_RESTORE_STATE_DIR` で状態ファイルの置き場所を変えられる（利用者の設定ではない）。ほかの hook がプロジェクト指示の元のファイルを知らせる `<session_id>.sources.json` も同じフォルダに置く。
-
-`SessionStart`（`compact`）の hook は状態ファイルに compact の記録（キー `compact`）を書く。
-
-```json
-{
-  "epoch": "<compact ごとに新しい値>",
-  "instructions": {
-    "path": "<登録されたパス、無ければ null>",
-    "sha256": "<戻した本文の sha256>"
-  },
-  "pending": ["<まだ戻すか決まっていない今のパス>"],
-  "delivered": {
-    "<今のパス>": "<いま会話にある本文の sha256、今の本文でなければ null>"
-  }
-}
-```
-
-`pending` と `delivered` のパスは plugin の世代のフォルダ（`~gN`）を今の世代に読み替えた物である。`PreToolUse` で決まった物があるたびに書き直す。ほかの hook はこの記録を読んで、同じ本文を二重に入れないようにできる。状態ファイルはこの plugin 以外は書かない。古い版の状態ファイル（`files` の値が `true`）は「見たが、戻ったかは分からない」として読む。
+状態ファイルは `<一時フォルダ>/claude-compact-restore/<session_id>.json`（Python の `tempfile.gettempdir()` が返すフォルダ）に会話ごとに1つ置く。書き込みは `fcntl` で排他する。テスト用に限り、環境変数 `CLAUDE_COMPACT_RESTORE_STATE_DIR` で状態ファイルの置き場所を変えられる（利用者の設定ではない）。
 
 登録する hook は `SessionStart`（matcher `compact`、hook 2つ）、`UserPromptSubmit`、`PreToolUse`（`*`）、`PostToolUse`（`*`）である。
 
