@@ -30,7 +30,7 @@ export function check(spec) {
     for (const id of focus) if (!ids.has(id)) errors.push(`論点${n}の focus の ${id} が svg の data-box / data-arrow にありません。`);
     if (s.here && !boxes.includes(s.here)) errors.push(`論点${n}の here の ${s.here} が svg の data-box にありません。`);
     if (s.here && !focus.includes(s.here)) errors.push(`論点${n}の here の ${s.here} が focus に入っていません。`);
-    if (s.mark && !s.here) errors.push(`論点${n}に mark がありますが、札を付ける四角（here）がありません。`);
+    if (s.mark && !s.here) errors.push(`論点${n}に mark がありますが、mark を表示する四角（here）がありません。`);
   });
   return errors;
 }
