@@ -237,6 +237,10 @@ func run(args []string) (int, error) {
 			return failure(cmd, args, e)
 		}
 		defer c.close()
+		marker := filepath.Join(os.TempDir(), "projects-core-main-fetched")
+		if !exists(marker) && fetchMain(c.dir) == nil {
+			os.WriteFile(marker, nil, 0600)
+		}
 		data, e := fromGit(c.dir, mainRef)("auto_mode_allow.json")
 		if errors.Is(e, os.ErrNotExist) {
 			return 0, nil

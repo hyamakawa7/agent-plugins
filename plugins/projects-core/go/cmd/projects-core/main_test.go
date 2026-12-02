@@ -411,6 +411,24 @@ func TestHooks(t *testing.T) {
 	absent(t, f.state+"/applied-sha")
 }
 
+func TestAutoModeHookFetchesMainOncePerSession(t *testing.T) {
+	f := setup(t)
+	f.init(leaf)
+	path := os.Getenv("HOME") + "/.claude/settings.json"
+	put(t, f.seed+"/auto_mode_allow.json", `{"allow":["$defaults","ls","pwd"]}`)
+	f.commit("allow pwd")
+	f.cli(0, "", "hook", "auto-mode")
+	if !strings.Contains(read(t, path), `"pwd"`) {
+		t.Fatal(read(t, path))
+	}
+	put(t, f.seed+"/auto_mode_allow.json", `{"allow":["$defaults","ls","pwd","cat"]}`)
+	f.commit("allow cat")
+	f.cli(0, "", "hook", "auto-mode")
+	if strings.Contains(read(t, path), `"cat"`) {
+		t.Fatal(read(t, path))
+	}
+}
+
 func TestWorktree(t *testing.T) {
 	f := setup(t)
 	absent(t, f.state)
