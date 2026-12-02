@@ -82,7 +82,7 @@ merge した内容は次の毎時の回に、変わったときだけ入る。
 
 ### auto mode の許可表の同期
 
-auto mode の classifier で何を許可するかは、各自が自分の設定リポジトリにある各段の `settings.md`（ルート、`projects/<まとまり>/settings.md`、`projects/<まとまり>/<プロジェクト>/settings.md`）の許可コマンドの表に書く。パス上の各段の許可表を上から合わせて扱う。サンプルリポジトリ `claude-projects-config-sample` のルートの `settings.md` にある表は空である。`projects-core` はすべての段の `settings.md` の表から `auto_mode_allow.json` を作るコマンド（`projects-core build-auto-mode-allow`）と、セッションのたびにそれを入れる hook だけを持つ。
+auto mode の classifier で何を許可するかは、各自が自分の設定リポジトリにある各段の `settings.md`（ルート、`projects/<まとまり>/settings.md`、`projects/<まとまり>/<プロジェクト>/settings.md`）の許可コマンドの表に書く。パス上の各段の許可表を上から合わせて扱う。ひな形リポジトリ `u-ichi/projects-core-config-template` のルートの `settings.md` にある表は空である。`projects-core` はすべての段の `settings.md` の表から `auto_mode_allow.json` を作るコマンド（`projects-core build-auto-mode-allow`）と、セッションのたびにそれを入れる hook だけを持つ。
 
 **auto mode の許可が入るまでの流れ**
 
@@ -116,7 +116,7 @@ plugin `projects-core` は同期に使う Go のコマンド `projects-core`、2
 
 ### 手順
 
-1.  公開のサンプルリポジトリ `claude-projects-config-sample`（GitHub の template repository）を開き、「Use this template」から自分の private リポジトリを作る。public リポジトリの fork は private にできないため、fork では作らない。
+1.  公開のひな形リポジトリ `u-ichi/projects-core-config-template`（GitHub の template repository）を開き、「Use this template」から自分の private リポジトリを作る。public リポジトリの fork は private にできないため、fork では作らない。
 2.  Claude の設定（<a href="https://claude.ai/customize/plugins" target="_blank" rel="noopener noreferrer">https://claude.ai/customize/plugins</a>）で marketplace `u-ichi/agent-plugins` を足し、`projects-core` を入れる。同じ marketplace にある `claude-compact-restore`（compact の後にプロジェクト指示の全文を戻す plugin）もあわせて入れることを勧める。
 3.  Claude Project の Repositories に、手順 1 で作った自分の設定リポジトリを入れる。対象のリポジトリには Claude GitHub App が入っている必要がある。
 4.  project chat で「skill『config-sync』の『新しいプロジェクトに入れる』に従って初期設定して」と頼む。初期設定ではプロジェクトのディレクトリ（例：`projects/clinial/cliniconnect`）と Claude Project の対応が決まり、設定リポジトリ名が記録され、最初の反映と毎時の定期実行が作られる。
@@ -148,11 +148,11 @@ plugin `projects-core` は同期に使う Go のコマンド `projects-core`、2
 | `projects/<まとまり>/<プロジェクト>/CLAUDE.md`   | 標準の形（Claude Code の import の書き方） | 中身は `@AGENTS.md` の1行。Claude Code で開いたときにその段の `AGENTS.md` を読ませる。                            |
 | `projects/<まとまり>/<プロジェクト>/settings.md` | 独自                                       | そのプロジェクト固有の設定。リポジトリ、モデル、定期実行、許可コマンドの表などを書く。                            |
 
-サンプルリポジトリ `claude-projects-config-sample` には、最小のルートの `AGENTS.md` と `CLAUDE.md`、許可表が空のルートの `settings.md`、`projects/example/` の `AGENTS.md`・`CLAUDE.md`・`settings.md` が入っている。
+ひな形リポジトリ `u-ichi/projects-core-config-template` には、最小のルートの `AGENTS.md` と `CLAUDE.md`、許可表が空のルートの `settings.md`、`projects/example/` の `AGENTS.md`・`CLAUDE.md`・`settings.md` が入っている。
 
 ## 制約
 
 - プロジェクト指示の上限は UTF-8 で 16,000 バイトである。これは Claude Projects 側の上限であり、超えたときは反映を依頼せずコーディネーターへ知らせる。PR を出す前に `projects-core instruction-size` で全プロジェクトの大きさを確かめておくとよい。
 - 設定の画面や会話で直接変えたプロジェクト指示は、次の反映で設定リポジトリの内容に上書きされる。残したい変更は設定リポジトリに PR で入れる。
-- サンプルリポジトリ `claude-projects-config-sample` を後から直しても、「Use this template」で作った自分の設定リポジトリには反映されない。
+- ひな形リポジトリ `u-ichi/projects-core-config-template` を後から直しても、「Use this template」で作った自分の設定リポジトリには反映されない。
 

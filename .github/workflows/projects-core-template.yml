@@ -1,0 +1,37 @@
+name: projects-core template
+
+on:
+  pull_request:
+    paths:
+      - plugins/projects-core/go/**
+      - .github/workflows/projects-core-template.yml
+  push:
+    branches: ['**']
+    paths:
+      - plugins/projects-core/go/**
+      - .github/workflows/projects-core-template.yml
+  workflow_dispatch:
+  # テンプレートのリポジトリはこのリポジトリと別に変わるため、変更がなくても週1回確かめる。
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  template:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.24.x
+      - name: Build projects-core
+        run: go -C plugins/projects-core/go build -o "$RUNNER_TEMP/projects-core" ./cmd/projects-core
+      - name: Clone template
+        run: git clone --depth 1 https://github.com/u-ichi/projects-core-config-template.git "$RUNNER_TEMP/template"
+      - name: Check template
+        working-directory: ${{ runner.temp }}/template
+        run: |
+          "$RUNNER_TEMP/projects-core" instruction-size
+          "$RUNNER_TEMP/projects-core" build-auto-mode-allow --check
