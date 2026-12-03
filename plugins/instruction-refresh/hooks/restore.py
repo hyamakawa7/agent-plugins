@@ -51,6 +51,10 @@ class SyncedFile(NamedTuple):
     relative: Path
 
 
+def projects_session():
+    return os.environ.get("CLAUDE_CODE_PROJECTS_SESSION") == "1"
+
+
 def fields(value):
     return value if isinstance(value, dict) else {}
 
@@ -63,8 +67,8 @@ def state_path(event):
     session_id = event.get("session_id")
     if not isinstance(session_id, str) or not session_id or Path(session_id).name != session_id:
         return None
-    root = os.environ.get("CLAUDE_COMPACT_RESTORE_STATE_DIR")
-    directory = Path(root) if root is not None else Path(tempfile.gettempdir()) / "claude-compact-restore"
+    root = os.environ.get("INSTRUCTION_REFRESH_STATE_DIR")
+    directory = Path(root) if root is not None else Path(tempfile.gettempdir()) / "instruction-refresh"
     return directory / f"{session_id}.json"
 
 
@@ -182,12 +186,18 @@ def begin_compact(event, state, text, source):
         skills.update(transcript.skills)
     state["skill_md"] = dict.fromkeys(str(path) for path in sorted(skills) if markdown_identity(path) != source_identity)
     state.pop("sending", None)
+    state.pop("markdown_cursor", None)
+    state.pop("source_cursor", None)
+    state.pop("live_skills", None)
     state["before"].update(state["after"])
     state["after"].clear()
     state.pop("skill_reads", None)
     state.pop("skill_notice", None)
     if text is None:
         text = state.get("instructions")
+    revisions = SOURCE_REVISION.findall(text or "")
+    if revisions:
+        state["source_revision"] = revisions[-1]
     state["compact"] = {
         "epoch": uuid.uuid4().hex,
         "instructions": {"path": source, "sha256": digest(text or "")},
@@ -418,7 +428,7 @@ def markdown_identity(path):
     return path
 
 
-def manifest_generations(account):
+def manifest_plugins(account):
     try:
         manifest = fields(json.loads((account / "manifest.json").read_text(encoding="utf-8")))
     except (OSError, ValueError):
@@ -427,7 +437,7 @@ def manifest_generations(account):
     if not isinstance(plugins, list):
         return {}
     return {
-        entry["name"]: entry.get("generation", 1)
+        entry["name"]: entry
         for entry in plugins if isinstance(fields(entry).get("name"), str)
     }
 
@@ -437,15 +447,23 @@ def current_markdown(identity, recorded, manifests):
         return recorded
     account, plugin, relative = identity
     if account not in manifests:
-        manifests[account] = manifest_generations(account)
-    generation = manifests[account].get(plugin)
-    if type(generation) is not int or generation < 1:
+        manifests[account] = manifest_plugins(account)
+    folder = manifest_folder(account, plugin, manifests[account])
+    if folder is None:
         return recorded
-    folder = account / (plugin if generation == 1 else f"{plugin}~g{generation}")
     try:
         return folder / relative if folder.is_dir() else recorded
     except OSError:
         return recorded
+
+
+def manifest_folder(account, plugin, plugins):
+    if plugin not in plugins:
+        return None
+    generation = plugins[plugin].get("generation", 1)
+    if type(generation) is not int or generation < 1:
+        return None
+    return account / (plugin if generation == 1 else f"{plugin}~g{generation}")
 
 
 def skill_bases(content, cwd):
@@ -528,7 +546,7 @@ def whole_read(args, result, cwd):
 
 def record_read(args, response, cwd, roots):
     path = whole_read(args, response, cwd)
-    if markdown_path(path, roots) and path.is_file():
+    if markdown_path(path, roots) and (path.is_file() or isinstance(fields(response.get("file")).get("content"), str)):
         return [path]
     return []
 
@@ -557,13 +575,15 @@ def bash_output(response, command, cwd):
     return stdout, None
 
 
-def transcript_reads(event, roots, *, after_boundary=False):
+def transcript_reads(event, roots, *, after_boundary=False, observed=None):
     calls, manifests = {}, {}
     recent = []
     compacted = not after_boundary
     try:
         for row in transcript_entries(event, ('"Read"', '"Bash"', '"tool_result"', '"compact_boundary"')):
-            if after_boundary and row.get("type") == "system" and row.get("subtype") == "compact_boundary":
+            if (after_boundary or observed is not None) and row.get("type") == "system" and row.get("subtype") == "compact_boundary":
+                if observed is not None:
+                    observed.clear()
                 recent.clear()
                 calls.clear()
                 compacted = True
@@ -595,6 +615,14 @@ def transcript_reads(event, roots, *, after_boundary=False):
                 else:
                     path = bash_output(result, args.get("command") or "", call_cwd or cwd)[1]
                 if markdown_path(path, roots):
+                    if observed is not None:
+                        shown = (fields(result.get("file")).get("content", block.get("content"))
+                                 if call["name"] == "Read" else result.get("stdout"))
+                        if call["name"] == "Bash" and isinstance(shown, str):
+                            shown = cat_content(path, shown)
+                        if isinstance(shown, str):
+                            observed[markdown_identity(path)] = (str(path), digest(shown))
+                        continue
                     recent.append(path if after_boundary else current_markdown(markdown_identity(path), path, manifests))
     except (OSError, UnicodeError):
         pass
@@ -619,6 +647,8 @@ def record_bash(args, response, cwd, roots):
     command = args.get("command", "")
     stdout, cat = bash_output(response, command, cwd)
     output = (stdout or "").rstrip("\n")
+    if cat is not None and projects_session() and isinstance(markdown_identity(cat), SyncedFile):
+        return [cat] if markdown_path(cat, roots) else []
     if len(output) < 200:
         return []
     if cat is not None:
@@ -651,6 +681,14 @@ def record_bash(args, response, cwd, roots):
     ]
 
 
+def cat_content(path, stdout):
+    try:
+        raw = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeError):
+        return stdout
+    return raw if raw.rstrip("\n") == stdout.rstrip("\n") else stdout
+
+
 def mark_delivered(state, path, *, shown=None, skill_body=None):
     key = str(path)
     identity = markdown_identity(path)
@@ -665,6 +703,10 @@ def mark_delivered(state, path, *, shown=None, skill_body=None):
                 value = digest(text)
     except (OSError, UnicodeError):
         pass
+    if skill_body is not None and value and projects_session() and isinstance(identity, SyncedFile):
+        state.setdefault("live_skills", {})[key] = value
+    if state.get("markdown_cursor", {}).get("path") == key:
+        state.pop("markdown_cursor", None)
     for ledger in (state["files"], state.get("skill_md", {})):
         matching = [old for old in ledger if markdown_identity(Path(old)) == identity]
         if not matching and (ledger is not state["files"] or skill_body is not None):
@@ -697,6 +739,8 @@ def record_tool(event):
         roots.update(transcript_skill_bases(event))
         cwd = event.get("cwd")
         stdout, cat = bash_output(result, args.get("command", ""), cwd) if tool == "Bash" else (None, None)
+        if cat is not None and markdown_path(cat, roots) and projects_session():
+            stdout = cat_content(cat, stdout)
         if "compact" in state:
             if tool == "Read":
                 file = fields(result.get("file"))
@@ -718,7 +762,8 @@ def record_tool(event):
         if tool == "Read":
             path = paths[0]
             current = current_markdown(markdown_identity(path), path, {})
-            if "compact" not in state or real_path(current) == path:
+            synced_read = projects_session() and isinstance(markdown_identity(path), SyncedFile)
+            if "compact" not in state or real_path(current) == path or synced_read:
                 mark_delivered(state, path, shown=fields(result.get("file")).get("content"))
         else:
             for path in paths:
@@ -890,6 +935,100 @@ def inject(state, transcript, reading):
     return "\n\n".join(texts)
 
 
+SOURCE_REVISION = re.compile(r"^原文: ([^/\s@]+/[^/\s@]+@[0-9a-fA-F]{7,40})(?![0-9a-fA-F])", re.M)
+
+
+def project_source(event):
+    text, path = registered_source(event)
+    if path:
+        return text, path
+    path = Path(os.environ.get("PROJECTS_CORE_DIR", "/mnt/project-files/projects-core")) / "current.md"
+    try:
+        return path.read_bytes().decode("utf-8"), str(path)
+    except (OSError, UnicodeError):
+        return None, None
+
+
+def live_updates(event, state, reading):
+    if not projects_session():
+        return None
+    files = state["files"]
+    if not state.get("recovered_reads") and event.get("transcript_path") and Path(event["transcript_path"]).is_file():
+        observed = {}
+        transcript_reads(event, {synced_root()}, observed=observed)
+        known = {markdown_identity(Path(key)) for key in files}
+        for identity, (key, version) in observed.items():
+            if identity not in known:
+                files[key] = version
+        state["recovered_reads"] = True
+
+    source, source_path = project_source(event)
+    revisions = SOURCE_REVISION.findall(source or "")
+    if revisions:
+        revision = revisions[-1]
+        if "source_revision" not in state:
+            previous = SOURCE_REVISION.findall(first_instructions(event) or state.get("instructions") or "")
+            state["source_revision"] = previous[-1] if previous else revision
+        if state["source_revision"] != revision or "source_cursor" in state:
+            heading = "プロジェクト指示が更新されたので、hook が今の全文を差し込みます"
+            return live_part(state, "source_cursor", source_path, revision, source, heading,
+                             "以前のものの代わりにこれに従ってください。", state, "source_revision")
+
+    manifests = {}
+    tracked = {}
+    for ledger in (state.get("skill_md", {}), state.get("live_skills", {}), files):
+        tracked.update((markdown_identity(Path(key)), (ledger, key)) for key in ledger)
+    for identity, (ledger, key) in tracked.items():
+        seen = ledger[key]
+        if not isinstance(identity, SyncedFile) or not isinstance(seen, str) or not seen:
+            continue
+        if identity.account not in manifests:
+            manifests[identity.account] = manifest_plugins(identity.account)
+        plugins = manifests[identity.account]
+        folder = manifest_folder(identity.account, identity.plugin, plugins)
+        if folder is None:
+            continue
+        path = folder / identity.relative
+        if path == reading or real_path(path) != path or str(path) == source_path:
+            continue
+        try:
+            body = path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeError):
+            continue
+        version = digest(body)
+        if seen == version and state.get("markdown_cursor", {}).get("path") != str(path):
+            continue
+        label = plugins[identity.plugin].get("version", "不明")
+        heading = f"hook が plugin「{identity.plugin}」の現在のバージョン {label} の Markdown を差し込みます"
+        detail = "前に読んだものの代わりに、これに従ってください。"
+        if path.name == "SKILL.md":
+            detail += f"この skill の Base directory は {path.parent} です。"
+        return live_part(state, "markdown_cursor", str(path), version, body, heading, detail, ledger, key)
+    return None
+
+
+def live_part(state, cursor, path, version, body, heading, detail, ledger, key):
+    def title(index, total):
+        return f"{heading}（{index}/{total}、{path}）。{detail}\n\n"
+
+    size = max(1, units(body))
+    budget = min(7000, LIMIT - units(title(size, size)))
+    if budget < 2:
+        return None
+    parts = chunks(body, budget)
+    progress = state.get(cursor, {})
+    index = progress.get("next", 0) if (progress.get("path"), progress.get("version")) == (path, version) else 0
+    if index >= len(parts):
+        index = 0
+    if index + 1 < len(parts):
+        state[cursor] = {"path": path, "version": version, "next": index + 1}
+    else:
+        state.pop(cursor, None)
+        ledger[key] = version
+        publish(state)
+    return title(index + 1, len(parts)) + parts[index]
+
+
 def pre_tool_use(event):
     transcript = scan_transcript(event)
     tool, args, cwd = event["tool_name"], fields(event.get("tool_input")), event.get("cwd")
@@ -913,7 +1052,7 @@ def pre_tool_use(event):
         context = inject(state, transcript, reading)
         if files != state["files"] or skills != state.get("skill_md", {}):
             publish(state)
-        return context, missing
+        return context or live_updates(event, state, reading), missing
 
     result = edit_state(event, change)
     context, missing = result or (None, None)
@@ -940,6 +1079,10 @@ def main():
             record_tool(event)
         elif hook == "PreToolUse":
             output = pre_tool_use(event)
+        if hook in ("UserPromptSubmit", "PostToolUse") and projects_session():
+            context = edit_state(event, lambda state: live_updates(event, state, None))
+            if context:
+                output = {"hookEventName": hook, "additionalContext": context}
         if output:
             print(json.dumps({"hookSpecificOutput": output}))
     except (OSError, ValueError, RuntimeError, TypeError, KeyError):

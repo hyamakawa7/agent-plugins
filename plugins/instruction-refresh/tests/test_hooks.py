@@ -55,10 +55,10 @@ class HookTests(unittest.TestCase):
         self.plugins = self.home / ".claude/plugins"
         self.env = {
             key: value for key, value in os.environ.items()
-            if not key.startswith("CLAUDE_COMPACT_RESTORE_") and key != "CLAUDE_CODE_PROJECTS_SESSION"
+            if not key.startswith("INSTRUCTION_REFRESH_") and key != "CLAUDE_CODE_PROJECTS_SESSION"
         }
         self.env.update(HOME=str(self.home), CLAUDE_PLUGIN_ROOT=str(PLUGIN),
-                        CLAUDE_COMPACT_RESTORE_STATE_DIR=str(self.state))
+                        INSTRUCTION_REFRESH_STATE_DIR=str(self.state))
 
     def run_hook(self, hook, registered, **overrides):
         event = {
@@ -303,11 +303,11 @@ class HookTests(unittest.TestCase):
 
     def test_obsolete_configuration_is_ignored(self):
         config = {"instructions": str(self.home / "obsolete.md"), "skills": []}
-        self.write(self.home / ".claude/claude-compact-restore.json", json.dumps(config))
+        self.write(self.home / ".claude/instruction-refresh.json", json.dumps(config))
         self.write(self.home / "obsolete.md", "obsolete instructions")
-        self.env.update(CLAUDE_COMPACT_RESTORE_INSTRUCTIONS=config["instructions"],
-                        CLAUDE_COMPACT_RESTORE_CONFIG=str(self.home / ".claude/claude-compact-restore.json"),
-                        CLAUDE_COMPACT_RESTORE_SKILLS="unrelated:*")
+        self.env.update(INSTRUCTION_REFRESH_INSTRUCTIONS=config["instructions"],
+                        INSTRUCTION_REFRESH_CONFIG=str(self.home / ".claude/instruction-refresh.json"),
+                        INSTRUCTION_REFRESH_SKILLS="unrelated:*")
         self.write_transcript(calls("prune"), BOUNDARY)
         self.assertEqual(self.compact(), (None, None))
         self.assert_notice_for(self.pre(), "prune")
@@ -504,6 +504,77 @@ class HookTests(unittest.TestCase):
         self.assertEqual("".join(pieces), text)
         self.assertIsNone(self.pre(REPLY))
 
+    def test_live_update_injects_changed_whole_read_once(self):
+        self.env["CLAUDE_CODE_PROJECTS_SESSION"] = "1"
+        account = self.plugins / "synced/another-account"
+        relative = "skills/guide/SKILL.md"
+        old = self.write(account / "handbook" / relative, "first edition")
+        self.post_read(old)
+        new = self.write(account / "handbook~g2" / relative, "second edition: $ARGUMENTS")
+        self.write(account / "manifest.json", json.dumps({"plugins": [
+            {"name": "handbook", "version": "2.0", "generation": 2}]}))
+        context = self.submit("continue")["additionalContext"]
+        for fragment in ("handbook", "2.0", str(new), "second edition: $ARGUMENTS"):
+            self.assertIn(fragment, context)
+        self.assertIsNone(self.pre())
+        self.assertIsNone(self.post("Glob", {}))
+
+    def test_live_update_skips_unchanged_and_partial_reads(self):
+        self.env["CLAUDE_CODE_PROJECTS_SESSION"] = "1"
+        account = self.plugins / "synced/account"
+        for name in ("same", "partial", "unread"):
+            path = self.write(account / "garden" / (name + ".md"), "old")
+            if name == "same":
+                self.post_read(path)
+            if name == "partial":
+                self.post_read(path, {"file": {"startLine": 1, "numLines": 1, "totalLines": 2}})
+            self.write(account / "garden~g2" / path.name, "old" if name == "same" else "new")
+        self.write(account / "manifest.json", '{"plugins":[{"name":"garden","generation":2}]}')
+        self.assertIsNone(self.pre())
+        self.assertIsNone(self.submit("continue"))
+
+    def test_live_update_recovers_whole_read_from_transcript(self):
+        self.env["CLAUDE_CODE_PROJECTS_SESSION"] = "1"
+        account = self.plugins / "synced/account"
+        old = account / "atlas/guide.md"
+        self.write_transcript({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Read", "id": "r", "input": {"file_path": str(old)}}]}},
+            user([{"type": "tool_result", "tool_use_id": "r", "content": "before"}],
+                 toolUseResult={"file": {"startLine": 1, "numLines": 1, "totalLines": 1, "content": "before"}}))
+        self.write(account / "atlas~g2/guide.md", "after")
+        self.write(account / "manifest.json", '{"plugins":[{"name":"atlas","generation":2}]}')
+        self.assertTrue(self.post("Glob", {})["additionalContext"].endswith("after"))
+        self.assertIsNone(self.pre())
+
+    def test_live_bash_read_delivers_whole_update_across_hooks(self):
+        self.env["CLAUDE_CODE_PROJECTS_SESSION"] = "1"
+        account = self.plugins / "synced/work"
+        old = self.write(account / "garden/guide.md", "first edition\n")
+        self.write(account / "manifest.json", '{"plugins":[{"name":"garden"}]}')
+        self.assertIsNone(self.post("Bash", {"command": f"cat {shlex.quote(str(old))}"},
+                                    {"stdout": "first edition"}))
+        body = "新しい版🌱\n" * 1000
+        self.write(account / "garden~g2/guide.md", body)
+        self.write(account / "manifest.json", '{"plugins":[{"name":"garden","generation":2}]}')
+        parts = []
+        for _ in range(10):
+            output = self.pre()
+            if output is None:
+                break
+            parts.append(output["additionalContext"].split("\n\n", 1)[1])
+        self.assertGreater(len(parts), 1)
+        self.assertEqual("".join(parts), body)
+        self.assertIsNone(self.submit("continue"))
+
+    def test_live_project_instructions_follow_source_revision(self):
+        self.env["CLAUDE_CODE_PROJECTS_SESSION"] = "1"
+        self.env["PROJECTS_CORE_DIR"] = str(self.home / "core")
+        self.write_transcript(user(instruction_block("old\n原文: example-org/settings@abcdef1")))
+        new = "new instructions\n原文: example-org/settings@abcdef2（AGENTS.md）"
+        self.write(self.home / "core/current.md", new)
+        self.assertTrue(self.pre()["additionalContext"].endswith(new))
+        self.assertIsNone(self.pre())
+
     def test_synced_markdown_uses_current_manifest_generation_after_compact(self):
         account = self.plugins / "synced/account"
         old = self.write(account / "example/references/guide.md", "old generation text")
@@ -579,9 +650,9 @@ class HookTests(unittest.TestCase):
         self.write_transcript(user(instruction_block(v1)), BOUNDARY)
         configured = "".join((out or {}).get("additionalContext", "") for out in self.compact())
 
-        del self.env["CLAUDE_COMPACT_RESTORE_STATE_DIR"]
+        del self.env["INSTRUCTION_REFRESH_STATE_DIR"]
         self.env["TMPDIR"] = str(self.home)
-        self.write(self.home / "claude-compact-restore/session.sources.json", sources)
+        self.write(self.home / "instruction-refresh/session.sources.json", sources)
         default = "".join((out or {}).get("additionalContext", "") for out in self.compact())
 
         for context in (configured, default):

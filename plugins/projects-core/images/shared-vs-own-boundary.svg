@@ -1,0 +1,104 @@
+<svg viewBox="0 0 1020 558" width="1020" height="558" role="img" aria-label="共通の仕組みと各自の設定リポジトリの境界" xmlns="http://www.w3.org/2000/svg" font-family="&quot;Noto Sans JP&quot;, &quot;Hiragino Sans&quot;, &quot;Hiragino Kaku Gothic ProN&quot;, &quot;Yu Gothic UI&quot;, Meiryo, sans-serif">
+  <rect x="0" y="0" width="1020" height="558" fill="#ffffff"/>
+  <defs>
+    <marker id="diagram-boundary-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <polygon points="0 1, 10 5, 0 9" fill="#1d2b3e"/>
+    </marker>
+  </defs>
+
+  <g data-name="共通の仕組み（公開 marketplace・ひな形）">
+    <rect x="12" y="16" width="496" height="334" rx="10" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="24" y="38" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">共通の仕組み（公開 marketplace・ひな形）</text>
+  </g>
+
+  <g data-name="各自の設定リポジトリ（private、GitHub）">
+    <rect x="588" y="16" width="420" height="334" rx="10" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="600" y="38" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">各自の設定リポジトリ（private、GitHub）</text>
+  </g>
+
+  <g data-name="ひな形リポジトリ">
+    <rect x="28" y="54" width="464" height="72" rx="8" fill="#e8eef8" stroke="#1f56a8" stroke-width="2.5"/>
+    <text x="260" y="84" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">ひな形リポジトリ</text>
+    <text x="260" y="108" text-anchor="middle" fill="#4a5a70" font-size="14">plugins/example/ の見本と CI の確認</text>
+  </g>
+
+  <g data-name="instruction-refresh">
+    <rect x="28" y="148" width="222" height="184" rx="8" fill="#e8eef8" stroke="#1f56a8" stroke-width="2.5"/>
+    <text x="139" y="190" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">instruction-refresh</text>
+    <text x="139" y="222" text-anchor="middle" fill="#4a5a70" font-size="14">
+      <tspan x="139" dy="0">読んだ指示と</tspan>
+      <tspan x="139" dy="22">plugin の Markdown を</tspan>
+      <tspan x="139" dy="22">今の本文に保つ</tspan>
+    </text>
+  </g>
+
+  <g data-name="projects-core">
+    <rect x="266" y="148" width="226" height="184" rx="8" fill="#e8eef8" stroke="#1f56a8" stroke-width="2.5"/>
+    <text x="379" y="186" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">projects-core</text>
+    <text x="379" y="218" text-anchor="middle" fill="#4a5a70" font-size="14">
+      <tspan x="379" dy="0">指示の同期</tspan>
+      <tspan x="379" dy="20">（projects-core reflect）</tspan>
+      <tspan x="379" dy="28">16,000 バイト確認</tspan>
+      <tspan x="379" dy="20">（instruction-size）</tspan>
+    </text>
+  </g>
+
+  <g data-name="運用ルールの指示">
+    <rect x="604" y="54" width="388" height="134" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="798" y="96" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">運用ルールの指示（各段の AGENTS.md）</text>
+    <text x="798" y="128" text-anchor="middle" fill="#4a5a70" font-size="14">
+      <tspan x="798" dy="0">コーディネーターとスレッドの動き方</tspan>
+      <tspan x="798" dy="22">返信や PR の書き方など</tspan>
+    </text>
+  </g>
+
+  <g data-name="自分の plugin">
+    <rect x="604" y="214" width="388" height="118" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="798" y="256" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">自分の plugin（plugins/&lt;plugin&gt;/）</text>
+    <text x="798" y="288" text-anchor="middle" fill="#4a5a70" font-size="14">自分の skill・hook・output style・tools</text>
+  </g>
+
+  <g data-name="各 Claude Project のセッション">
+    <rect x="100" y="418" width="820" height="72" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="510" y="448" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">各 Claude Project のセッション</text>
+    <text x="510" y="472" text-anchor="middle" fill="#4a5a70" font-size="14">共通の仕組みの上で、各自の運用ルールと自分の plugin が最新で効く</text>
+  </g>
+
+  <g data-from="ひな形リポジトリ" data-to="各自の設定リポジトリ" data-kind="async">
+    <line x1="492" y1="90" x2="586" y2="90" fill="none" stroke="#1d2b3e" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#diagram-boundary-arrow)"/>
+    <text x="539" y="78" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">作成元</text>
+  </g>
+
+  <g data-from="運用ルールの指示" data-to="projects-core" data-kind="async">
+    <line x1="604" y1="168" x2="494" y2="168" fill="none" stroke="#1d2b3e" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#diagram-boundary-arrow)"/>
+    <text x="549" y="158" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">読む</text>
+  </g>
+
+  <g data-from="instruction-refresh" data-to="各 Claude Project のセッション" data-kind="sync">
+    <line x1="176" y1="332" x2="176" y2="416" fill="none" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-boundary-arrow)"/>
+    <text x="188" y="384" text-anchor="start" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">今の本文を差し込む</text>
+  </g>
+
+  <g data-from="projects-core" data-to="各 Claude Project のセッション" data-kind="sync">
+    <line x1="379" y1="332" x2="379" y2="416" fill="none" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-boundary-arrow)"/>
+    <text x="391" y="384" text-anchor="start" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">指示を同期して反映</text>
+  </g>
+
+  <g data-from="自分の plugin" data-to="各 Claude Project のセッション" data-kind="async">
+    <line x1="798" y1="332" x2="798" y2="416" fill="none" stroke="#1d2b3e" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#diagram-boundary-arrow)"/>
+    <text x="786" y="384" text-anchor="end" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">marketplace 経由で配置</text>
+  </g>
+
+  <g data-name="凡例">
+    <rect x="12" y="502" width="996" height="44" rx="8" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="28" y="529" fill="#4a5a70" font-size="14" font-weight="700">凡例</text>
+    <rect x="88" y="512" width="24" height="24" rx="4" fill="#e8eef8" stroke="#1f56a8" stroke-width="2.5"/>
+    <text x="122" y="529" fill="#4a5a70" font-size="14">共通の仕組み（公開）</text>
+    <rect x="286" y="512" width="24" height="24" rx="4" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="320" y="529" fill="#4a5a70" font-size="14">各自の内容・セッション</text>
+    <line x1="504" y1="524" x2="544" y2="524" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-boundary-arrow)"/>
+    <text x="554" y="529" fill="#4a5a70" font-size="14">反映・差し込み</text>
+    <line x1="680" y1="524" x2="720" y2="524" stroke="#1d2b3e" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#diagram-boundary-arrow)"/>
+    <text x="730" y="529" fill="#4a5a70" font-size="14">非同期の参照・配置</text>
+  </g>
+</svg>

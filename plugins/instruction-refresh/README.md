@@ -1,11 +1,12 @@
-# claude-compact-restore
+# instruction-refresh
 
-Claude Code の compact で起きる、原因の違う2つの問題に対処する plugin である。設定は無く、plugin を入れて有効にするだけで動く。hook だけで成り立ち、skill は持たない。hook に対応するのは Claude Code である。
+会話に入っている指示（プロジェクト指示、skill などの plugin の Markdown）を今の本文に保つ plugin である。設定は無く、plugin を入れて有効にするだけで動く。hook だけで成り立ち、skill は持たない。hook に対応するのは Claude Code である。
 
-この plugin が対処するのは次の2つである。
+この plugin の役割は次の3つである。
 
-1. compact の仕様によって、会話に1回しか入っていない物が要約の言い換えだけになる。対象は claude.ai のプロジェクト（Claude Projects）の「プロジェクト指示」と、会話の途中で読んだ plugin の Markdown である。不具合ではなく compact の仕様によるもので、プロセスの再開が無くても compact のたびに起きる。この plugin は compact の後にそれぞれの本文を入れ直す。
-2. Claude Code の不具合によって、プロセスの再開をはさんだ compact で、Skill ツールで呼んだ skill の本文が付け直されない。この plugin は付け直されなかった skill について Skill ツールでの呼び直しを求める。
+1. compact の後に、claude.ai のプロジェクト（Claude Projects）のプロジェクト指示の全文と、全文を読んだ plugin の Markdown の今の本文を戻す。compact の仕様によって要約の言い換えだけになる物（プロセスの再開が無くても compact のたびに起きる）を入れ直す。
+2. Claude Projects の会話中に、同期された plugin の Markdown が新しいバージョンになったら、全文を読んだファイルの新しい本文を差し込む。プロジェクト指示の末尾の `原文: <owner>/<repo>@<SHA>` が変わったら、今のプロジェクト指示の全文を差し込む。同じ本文は繰り返し差し込まない。
+3. プロセスの再開をはさんだ compact の後に Claude Code の不具合で付け直されない skill について、Skill ツールでの呼び直しを求める（どの Claude Code でも動く）。
 
 Python 3.9 以上で動作し、標準ライブラリだけを使う。hook は失敗しても会話を止めず、読めない物があれば何もしない。サブエージェントのイベントでは何もしない。
 
@@ -163,7 +164,7 @@ Claude Code の更新後にこの不具合が残っているかは、会話の�
 
 ## 状態ファイルと hook
 
-状態ファイルは `<一時フォルダ>/claude-compact-restore/<session_id>.json`（Python の `tempfile.gettempdir()` が返すフォルダ）に会話ごとに1つ置く。書き込みは `fcntl` で排他する。テスト用に限り、環境変数 `CLAUDE_COMPACT_RESTORE_STATE_DIR` で状態ファイルの置き場所を変えられる（利用者の設定ではない）。ほかの hook がプロジェクト指示の元のファイルを知らせる `<session_id>.sources.json` も同じフォルダに置く。
+状態ファイルは `<一時フォルダ>/instruction-refresh/<session_id>.json`（Python の `tempfile.gettempdir()` が返すフォルダ）に会話ごとに1つ置く。書き込みは `fcntl` で排他する。テスト用に限り、環境変数 `INSTRUCTION_REFRESH_STATE_DIR` で状態ファイルの置き場所を変えられる（利用者の設定ではない）。ほかの hook がプロジェクト指示の元のファイルを知らせる `<session_id>.sources.json` も同じフォルダに置く。
 
 `SessionStart`（`compact`）の hook は状態ファイルに compact の記録（キー `compact`）を書く。
 
@@ -191,7 +192,7 @@ Claude Code では次のコマンドを順に実行する。
 
 ```text
 /plugin marketplace add u-ichi/agent-plugins
-/plugin install claude-compact-restore@u-ichi
+/plugin install instruction-refresh@u-ichi
 ```
 
 claude.ai では https://claude.ai/customize/plugins の **Add** > **Add marketplace** で `u-ichi/agent-plugins` を追加して有効にする。
@@ -207,5 +208,5 @@ claude.ai では https://claude.ai/customize/plugins の **Add** > **Add marketp
 テストは次のコマンドで実行する。
 
 ```sh
-python3 -m unittest discover -s plugins/claude-compact-restore/tests
+python3 -m unittest discover -s plugins/instruction-refresh/tests
 ```
