@@ -55,7 +55,7 @@ func (s state) unchanged(ref string) bool {
 	if err != nil {
 		return false
 	}
-	c, err := findRepo(s.repo, true)
+	c, err := findRepo(s.repo)
 	if err != nil {
 		return false
 	}
@@ -76,7 +76,7 @@ type requestRecord struct {
 }
 
 func (s state) reflect() (string, error) {
-	c, err := findRepo(s.repo, true)
+	c, err := findRepo(s.repo)
 	if err != nil {
 		return "", err
 	}

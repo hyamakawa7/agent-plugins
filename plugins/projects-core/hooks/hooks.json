@@ -10,16 +10,6 @@
           }
         ]
       }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ \"$CLAUDE_CODE_PROJECTS_SESSION\" = 1 ] && [ \"$CLAUDE_CODE_REMOTE\" = true ] || exit 0; \"${CLAUDE_PLUGIN_ROOT}/tools/projects-core\" hook auto-mode"
-          }
-        ]
-      }
     ]
   }
 }

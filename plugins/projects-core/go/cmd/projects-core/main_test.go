@@ -98,7 +98,6 @@ esac
 	put(t, f.seed+"/projects/g/AGENTS.md", "group")
 	put(t, f.seed+"/"+leaf+"/AGENTS.md", "個別\n")
 	put(t, f.seed+"/projects/p/AGENTS.md", "direct")
-	put(t, f.seed+"/auto_mode_allow.json", `{"allow":["$defaults","ls"]}`)
 	f.commit("instructions")
 	mustGit(t, "", "clone", "-q", f.bare, f.clone)
 	mustGit(t, f.clone, "remote", "set-url", "origin", "git@github.com:U-ICHI/Claude-Projects-Config")
@@ -177,8 +176,6 @@ func TestUnconfiguredAndInit(t *testing.T) {
 			put(t, f.state+"/"+partial, "unused")
 		}
 		equal(t, f.cli(0, "", "reflect"), "反映 未設定\n")
-		f.cli(0, "", "hook", "auto-mode")
-		absent(t, os.Getenv("HOME")+"/.claude/settings.json")
 		if partial == "" {
 			absent(t, f.state)
 		} else {
@@ -385,24 +382,6 @@ func TestHooks(t *testing.T) {
 		equal(t, read(t, f.state+"/before-init.md"), "切り替え前\n")
 	}
 
-	path := os.Getenv("HOME") + "/.claude/settings.json"
-	put(t, f.clone+"/auto_mode_allow.json", `{"allow":["uncommitted"]}`)
-	put(t, path, `{"extra":1,"autoMode":{"other":true}}`)
-	f.cli(0, "", "hook", "auto-mode")
-	var compact strings.Builder
-	for _, line := range strings.Fields(read(t, path)) {
-		compact.WriteString(line)
-	}
-	equal(t, compact.String(), `{"extra":1,"autoMode":{"other":true,"allow":["$defaults","ls"]}}`)
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.cli(0, "", "hook", "auto-mode")
-	after, err := os.Stat(path)
-	if err != nil || !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) {
-		t.Fatal("unchanged settings rewritten", err)
-	}
 	f.cli(0, "", "init", "--remove")
 	os.Remove(f.state + "/current.md")
 	os.Remove(f.state + "/applied-sha")
@@ -411,44 +390,9 @@ func TestHooks(t *testing.T) {
 	absent(t, f.state+"/applied-sha")
 }
 
-func TestAutoModeHookFetchesMainOncePerSession(t *testing.T) {
-	f := setup(t)
-	f.init(leaf)
-	path := os.Getenv("HOME") + "/.claude/settings.json"
-	put(t, f.seed+"/auto_mode_allow.json", `{"allow":["$defaults","ls","pwd"]}`)
-	f.commit("allow pwd")
-	f.cli(0, "", "hook", "auto-mode")
-	if !strings.Contains(read(t, path), `"pwd"`) {
-		t.Fatal(read(t, path))
-	}
-	put(t, f.seed+"/auto_mode_allow.json", `{"allow":["$defaults","ls","pwd","cat"]}`)
-	f.commit("allow cat")
-	f.cli(0, "", "hook", "auto-mode")
-	if strings.Contains(read(t, path), `"cat"`) {
-		t.Fatal(read(t, path))
-	}
-}
-
 func TestWorktree(t *testing.T) {
 	f := setup(t)
 	absent(t, f.state)
-	table := "## auto mode の classifier で許可するコマンド\n|name|rule|sentence|\n|---|---|---|\n|行|R|S|\n"
-	for _, p := range []string{"settings.md", "projects/g/settings.md", leaf + "/settings.md"} {
-		put(t, f.clone+"/"+p, table)
-	}
-	f.cli(0, "", "build-auto-mode-allow", "--repo", repoName)
-	var doc struct{ Allow []string }
-	if err := json.Unmarshal([]byte(read(t, f.clone+"/auto_mode_allow.json")), &doc); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"$defaults"}
-	for _, row := range [][2]string{{"every project", "settings.md"}, {"project g/p", leaf + "/settings.md"}, {"every project under projects/g", "projects/g/settings.md"}} {
-		want = append(want, "Pre-authorized by the user u-ichi for "+row[0]+" (R, reviewed in "+repoName+" "+row[1]+"): S")
-	}
-	equal(t, strings.Join(doc.Allow, "\n"), strings.Join(want, "\n"))
-	f.cli(0, "", "build-auto-mode-allow", "--repo", repoName, "--check")
-	put(t, f.clone+"/settings.md", table+"|行|R2|S2|\n")
-	f.cli(1, "", "build-auto-mode-allow", "--repo", repoName, "--check")
 	size := f.cli(0, "", "instruction-size")
 	if strings.Count(size, "\n") != 2 || strings.Contains(size, "projects/g:") {
 		t.Fatal(size)
