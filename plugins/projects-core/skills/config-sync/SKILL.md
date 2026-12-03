@@ -1,6 +1,6 @@
 ---
 name: config-sync
-description: projects-core で新しい Claude Project を初期設定するとき、毎時の定期実行で設定リポジトリの main をプロジェクト指示に反映するとき、projects-core の利用をやめて元の指示に戻すとき、設定リポジトリの AGENTS.md を変える PR を出すときに呼ぶ。
+description: projects-core でClaude Projects の新しいプロジェクトを初期設定するとき、毎時の定期実行で設定リポジトリの main をプロジェクト指示に反映するとき、projects-core の利用をやめて元の指示に戻すとき、設定リポジトリの AGENTS.md を変える PR を出すときに呼ぶ。
 ---
 
 # config-sync
@@ -24,11 +24,11 @@ usage: projects-core {init --repo <owner>/<name> --project <directory> [--curren
 
 コーディネーターが行う。
 
-- 前提として、Claude Project の Repositories に設定リポジトリ `<owner>/<name>` が入っていて、設定リポジトリの `main` に `<directory>/AGENTS.md`（例: `projects/example/AGENTS.md`、`projects/<まとまり>/<プロジェクト>/AGENTS.md`）があることを確認する。`init` はこのファイルが `main` に無いと失敗する。
+- 前提として、プロジェクトの Repositories に設定リポジトリ `<owner>/<name>` が入っていて、設定リポジトリの `main` に `<directory>/AGENTS.md`（例: `projects/example/AGENTS.md`、`projects/<project-group>/<project>/AGENTS.md`）があることを確認する。`init` はこのファイルが `main` に無いと失敗する。
 - 置き換え前のプロジェクト指示の中身が設定リポジトリに無いときは、置き換えると消える。残したい中身があるときは、先に設定リポジトリの `AGENTS.md` に PR で入れて `main` に merge してから手順 3 以降を行う。
 - `init` は実行のたびに設定リポジトリの `origin` から `main` を取得してから `<directory>/AGENTS.md` を確かめる。そのため PR を merge した直後に続けて `init` してよい。
 
-1. 利用者にプロジェクトのディレクトリ `<directory>` を確認する。`<directory>` は `projects/` で始まる設定リポジトリ内のディレクトリ（例: `projects/example`、`projects/<まとまり>/<プロジェクト>`）である。`projects/` で始まらないと `init` は使い方の行を出して終了コード 2 で止まる。
+1. 利用者にプロジェクトのディレクトリ `<directory>` を確認する。`<directory>` は `projects/` で始まる設定リポジトリ内のディレクトリ（例: `projects/example`、`projects/<project-group>/<project>`）である。`projects/` で始まらないと `init` は使い方の行を出して終了コード 2 で止まる。
 2. 今のプロジェクト指示が空でなければ、その全文をそのままファイルに書き出す（例: `/tmp/current-instructions.md`）。
 3. `projects-core init --repo <owner>/<name> --project <directory> --current <file>` を実行する（今のプロジェクト指示が空なら `--current` は付けない）。
    - `--current` で渡した全文は `current.md` に残る。設定されていない状態（`init --remove` の後や最初）から `init` したときは、`--current` で渡した全文を `before-init.md` に書き（前からあれば書き換える）、`--current` を付けなかったとき（今の指示が空のとき）は空の `before-init.md` を書く。すでに設定されているプロジェクトでもう一度 `init` したとき（ディレクトリを直すときなど）は `before-init.md` を変えない。hook による置き換えと `init --remove` でも `before-init.md` は変わらず消えない。つまり `before-init.md` には `projects-core` に切り替える直前の指示が残る。
@@ -68,4 +68,4 @@ usage: projects-core {init --repo <owner>/<name> --project <directory> [--curren
 
 設定リポジトリに PR を出すスレッドが行う。
 
-- 指示（各段の `AGENTS.md`）を変える PR を出す前に、設定リポジトリの clone のルートで `projects-core instruction-size`（`origin` から `<owner>/<name>` を取れない環境では `--repo <owner>/<name>` を付ける）を実行し、全プロジェクトが UTF-8 で 16,000 バイト以下であることを確かめる。
+- 指示（ルート、プロジェクトグループ、プロジェクトのディレクトリの `AGENTS.md`）を変える PR を出す前に、設定リポジトリの clone のルートで `projects-core instruction-size`（`origin` から `<owner>/<name>` を取れない環境では `--repo <owner>/<name>` を付ける）を実行し、全プロジェクトが UTF-8 で 16,000 バイト以下であることを確かめる。

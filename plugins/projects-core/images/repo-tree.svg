@@ -58,37 +58,37 @@
     <text x="48" y="368" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">projects/［独自］</text>
   </g>
 
-  <g data-name="&lt;まとまり&gt;/（任意・例：会社や製品）">
+  <g data-name="&lt;project-group&gt;/［独自：プロジェクトグループ（任意）］">
     <rect x="56" y="380" width="768" height="252" rx="10" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
-    <text x="68" y="402" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">&lt;まとまり&gt;/（任意・例：会社や製品）</text>
+    <text x="68" y="402" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">&lt;project-group&gt;/［独自：プロジェクトグループ（任意）］</text>
   </g>
 
-  <g data-name="&lt;まとまり&gt;/AGENTS.md・CLAUDE.md">
+  <g data-name="&lt;project-group&gt;/AGENTS.md・CLAUDE.md">
     <rect x="76" y="414" width="356" height="64" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
-    <text x="254" y="440" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">&lt;まとまり&gt;/AGENTS.md・CLAUDE.md</text>
-    <text x="254" y="464" text-anchor="middle" fill="#4a5a70" font-size="14">［標準］配下プロジェクト共通 / @AGENTS.md</text>
+    <text x="254" y="440" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">&lt;project-group&gt;/AGENTS.md・CLAUDE.md</text>
+    <text x="254" y="464" text-anchor="middle" fill="#4a5a70" font-size="14">［標準］配下のプロジェクト共通 / @AGENTS.md</text>
   </g>
 
-  <g data-name="&lt;まとまり&gt;/settings.md">
+  <g data-name="&lt;project-group&gt;/settings.md">
     <rect x="452" y="414" width="352" height="64" rx="8" fill="#e8eef8" stroke="#1f56a8" stroke-width="2.5"/>
-    <text x="628" y="440" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">&lt;まとまり&gt;/settings.md</text>
-    <text x="628" y="464" text-anchor="middle" fill="#4a5a70" font-size="14">［独自］まとまり共通の設定（任意）</text>
+    <text x="628" y="440" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">&lt;project-group&gt;/settings.md</text>
+    <text x="628" y="464" text-anchor="middle" fill="#4a5a70" font-size="14">［独自］配下のプロジェクト共通の設定</text>
   </g>
 
-  <g data-name="&lt;プロジェクト&gt;/［独自：1つの Claude Project に対応］">
+  <g data-name="&lt;project&gt;/［独自：1つのプロジェクトに当たる］">
     <rect x="76" y="494" width="728" height="122" rx="10" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
-    <text x="88" y="516" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">&lt;プロジェクト&gt;/［独自：1つの Claude Project に対応］</text>
+    <text x="88" y="516" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">&lt;project&gt;/［独自：1つのプロジェクトに当たる］</text>
   </g>
 
-  <g data-name="&lt;プロジェクト&gt;/AGENTS.md・CLAUDE.md">
+  <g data-name="&lt;project&gt;/AGENTS.md・CLAUDE.md">
     <rect x="96" y="532" width="356" height="64" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
-    <text x="274" y="558" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">&lt;プロジェクト&gt;/AGENTS.md・CLAUDE.md</text>
-    <text x="274" y="582" text-anchor="middle" fill="#4a5a70" font-size="14">［標準］プロジェクト固有指示 / @AGENTS.md</text>
+    <text x="274" y="558" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">&lt;project&gt;/AGENTS.md・CLAUDE.md</text>
+    <text x="274" y="582" text-anchor="middle" fill="#4a5a70" font-size="14">［標準］プロジェクト固有の指示 / @AGENTS.md</text>
   </g>
 
-  <g data-name="&lt;プロジェクト&gt;/settings.md">
+  <g data-name="&lt;project&gt;/settings.md">
     <rect x="472" y="532" width="312" height="64" rx="8" fill="#e8eef8" stroke="#1f56a8" stroke-width="2.5"/>
-    <text x="628" y="558" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">&lt;プロジェクト&gt;/settings.md</text>
+    <text x="628" y="558" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">&lt;project&gt;/settings.md</text>
     <text x="628" y="582" text-anchor="middle" fill="#4a5a70" font-size="14">［独自］プロジェクト固有の設定</text>
   </g>
 </svg>

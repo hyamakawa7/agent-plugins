@@ -1,12 +1,12 @@
 # agent-plugins
 
-u-ichi が公開する、AI エージェント向け plugin のリポジトリ。各 plugin は Claude Code の plugin 形式と [Agent Plugins](https://agent-plugins.org/)（Codex、Cursor、GitHub Copilot など）の両方に対応している。中身の skill は [Agent Skills](https://agentskills.io/) の `SKILL.md` であり、どちらの環境からも同じファイルを参照する。
+[@u1](https://x.com/u1) が公開する、AI エージェント向け plugin のリポジトリ。各 plugin は Claude Code の plugin 形式と [Agent Plugins](https://agent-plugins.org/)（Codex、Cursor、GitHub Copilot など）の両方に対応している。中身の skill は [Agent Skills](https://agentskills.io/) の `SKILL.md` であり、どちらの環境からも同じファイルを参照する。
 
 | plugin | 概要 |
 |---|---|
 | [figure-docs](plugins/figure-docs) | 図を表示できる返信と文書で図を先に考えて描く skill。事業の図112種と開発の図38種の見本を備える。詳しくは [plugin の README](plugins/figure-docs/README.md) |
 | [referent-first](plugins/referent-first) | 名前より先に実体を決め、不要な造語、作業ラベル、短縮語、同じ物の言い換えを防ぐ skill。対象文書では7列の対応表を本文より先に別ファイルに保存してから書く手順を備える。詳しくは [plugin の README](plugins/referent-first/README.md) |
-| [projects-core](plugins/projects-core) | 自分の GitHub の設定リポジトリの `main` の内容を、Claude Projects のプロジェクト指示とスレッドに自動で適用し続ける plugin。パス上の `AGENTS.md` をつないで毎時プロジェクト指示に入れ、スレッドの途中で変わったプロジェクト指示と skill や、compact で要約に置き換わった中身をそのスレッドに入れ直す。詳しくは [plugin の README](plugins/projects-core/README.md) |
+| [projects-core](plugins/projects-core) | 自分の GitHub の設定リポジトリの `main` の内容を、Claude Projects のプロジェクト指示とスレッドに自動で適用し続ける plugin。ルート・プロジェクトグループ・プロジェクトの `AGENTS.md` を順につないで毎時プロジェクト指示に入れ、スレッドの途中で変わったプロジェクト指示と skill や、compact で要約に置き換わった中身をそのスレッドに入れ直す。詳しくは [plugin の README](plugins/projects-core/README.md) |
 | [publicar](plugins/publicar) | セルフホストの HTML・ZIP 共有サービス publicar に対し、MCP コネクタや API キーで HTML・ZIP を公開・更新し、公開 URL のコメント返信と修正を進める plugin（3つの skill と自動発火を抑止する hook）。詳しくは [plugin の README](plugins/publicar/README.md) |
 
 ## 入れ方

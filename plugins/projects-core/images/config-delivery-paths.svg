@@ -11,9 +11,9 @@
     <text x="24" y="38" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">設定リポジトリ（private）</text>
   </g>
 
-  <g data-name="Claude Projects の各セッション">
+  <g data-name="Claude Projects の各スレッド">
     <rect x="844" y="16" width="244" height="352" rx="10" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
-    <text x="856" y="38" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">Claude Projects の各セッション</text>
+    <text x="856" y="38" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">Claude Projects の各スレッド</text>
   </g>
 
   <g data-name="設定リポジトリ">
@@ -23,8 +23,8 @@
     <line x1="40" y1="128" x2="228" y2="128" stroke="#c3cddb" stroke-width="1" stroke-dasharray="4 4"/>
     <text x="134" y="152" text-anchor="middle" fill="#0f1b2d" font-size="14" font-weight="700">指示と設定</text>
     <text x="134" y="176" text-anchor="middle" fill="#4a5a70" font-size="14">
-      <tspan x="134" dy="0">各段の AGENTS.md</tspan>
-      <tspan x="134" dy="20">各段の settings.md</tspan>
+      <tspan x="134" dy="0">AGENTS.md</tspan>
+      <tspan x="134" dy="20">settings.md</tspan>
     </text>
     <line x1="40" y1="220" x2="228" y2="220" stroke="#c3cddb" stroke-width="1" stroke-dasharray="4 4"/>
     <text x="134" y="246" text-anchor="middle" fill="#0f1b2d" font-size="14" font-weight="700">自分の plugin</text>
@@ -49,7 +49,7 @@
     <text x="685" y="106" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">コーディネーター</text>
     <text x="685" y="134" text-anchor="middle" fill="#4a5a70" font-size="14">
       <tspan x="685" dy="0">update_project_settings</tspan>
-      <tspan x="685" dy="18">で置き換え</tspan>
+      <tspan x="685" dy="18">で書き換え</tspan>
     </text>
   </g>
 
@@ -64,7 +64,7 @@
     <text x="548" y="264" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">claude.ai/customize/plugins</text>
     <text x="548" y="294" text-anchor="middle" fill="#4a5a70" font-size="14">
       <tspan x="548" dy="0">marketplace として登録</tspan>
-      <tspan x="548" dy="22">main が変わると新版を作成</tspan>
+      <tspan x="548" dy="22">main が変わると新しいバージョンを作成</tspan>
     </text>
   </g>
 
@@ -74,7 +74,7 @@
       <tspan x="966" dy="0">~/.claude/plugins/synced/</tspan>
       <tspan x="966" dy="22">&lt;アカウント&gt;/&lt;plugin&gt;/</tspan>
     </text>
-    <text x="966" y="314" text-anchor="middle" fill="#4a5a70" font-size="14">各セッションに配置</text>
+    <text x="966" y="314" text-anchor="middle" fill="#4a5a70" font-size="14">各スレッドに配置</text>
   </g>
 
   <g data-from="設定リポジトリ" data-to="毎時の定期実行のスレッド" data-kind="async">
@@ -85,7 +85,7 @@
   <g data-from="毎時の定期実行のスレッド" data-to="コーディネーター" data-kind="sync">
     <line x1="518" y1="121" x2="592" y2="121" fill="none" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-delivery-arrow)"/>
     <text x="556" y="96" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">
-      <tspan x="556" dy="0">置き換え</tspan>
+      <tspan x="556" dy="0">書き換え</tspan>
       <tspan x="556" dy="16">依頼</tspan>
     </text>
   </g>
