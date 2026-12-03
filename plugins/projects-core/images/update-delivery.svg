@@ -37,7 +37,7 @@
   <g data-name="claude.ai">
     <rect x="416" y="16" width="176" height="74" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
     <text x="504" y="46" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">claude.ai</text>
-    <text x="504" y="70" text-anchor="middle" fill="#4a5a70" font-size="14">marketplace 同期</text>
+    <text x="504" y="70" text-anchor="middle" fill="#4a5a70" font-size="14">marketplace の更新</text>
   </g>
 
   <g data-name="projects-core の hook">
@@ -54,12 +54,12 @@
 
   <g data-from="設定リポジトリの main" data-to="projects-core" data-kind="async">
     <line x1="114" y1="168" x2="314" y2="168" fill="none" stroke="#1d2b3e" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#diagram-update-arrow)"/>
-    <text x="215" y="158" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">次の毎時の回で差分を検知</text>
+    <text x="215" y="158" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">次の毎時の定期実行で変更を検知</text>
   </g>
 
   <g data-from="projects-core" data-to="各プロジェクトのスレッド" data-kind="sync">
     <line x1="316" y1="222" x2="938" y2="222" fill="none" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-update-arrow)"/>
-    <text x="627" y="212" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">コーディネーター経由でプロジェクト指示を置き換え</text>
+    <text x="627" y="212" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">コーディネーター経由でプロジェクト指示を書き換え</text>
   </g>
 
   <g data-from="projects-core の hook" data-to="各プロジェクトのスレッド" data-kind="sync">
@@ -92,7 +92,7 @@
     <rect x="12" y="542" width="1046" height="44" rx="8" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
     <text x="28" y="569" fill="#4a5a70" font-size="14" font-weight="700">凡例</text>
     <line x1="88" y1="564" x2="128" y2="564" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-update-arrow)"/>
-    <text x="138" y="569" fill="#4a5a70" font-size="14">置き換え・中身を入れる</text>
+    <text x="138" y="569" fill="#4a5a70" font-size="14">書き換え・中身を入れる</text>
     <line x1="336" y1="564" x2="376" y2="564" stroke="#1d2b3e" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#diagram-update-arrow)"/>
     <text x="386" y="569" fill="#4a5a70" font-size="14">非同期の検知・配置</text>
     <rect x="546" y="552" width="24" height="24" rx="4" fill="#e8eef8" stroke="#1f56a8" stroke-width="2.5"/>

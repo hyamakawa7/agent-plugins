@@ -1,14 +1,14 @@
-# スレッドへの適用の hook
+# スレッドへの入れ直しの hook
 
-`projects-core` の hook のうち、会話に入っている指示（プロジェクト指示、skill などの plugin の Markdown）を今の本文に保つ物の説明である。`hooks/instruction-refresh.py` が受け持ち、設定は無い。初期設定（skill `config-sync`）をしていないプロジェクトや、claude.ai のプロジェクトを使わない Claude Code の会話でも動く。
+`projects-core` の hook のうち、会話に入っている指示（プロジェクト指示、skill などの plugin の Markdown）を今の本文に保つ物の説明である。`projects-core hook instruction-refresh` が受け持ち、設定は無い。初期設定（skill `config-sync`）をしていないプロジェクトでも動く。
 
 この hook の役割は次の3つである。
 
 1. compact の後に、claude.ai のプロジェクト（Claude Projects）のプロジェクト指示の全文と、全文を読んだ plugin の Markdown の今の本文を戻す。compact の仕様によって要約の言い換えだけになる物（プロセスの再開が無くても compact のたびに起きる）を入れ直す。
 2. Claude Projects の会話中に、同期された plugin の Markdown が新しいバージョンになったら、全文を読んだファイルの新しい本文を差し込む。プロジェクト指示の末尾の `原文: <owner>/<repo>@<SHA>` が変わったら、今のプロジェクト指示の全文を差し込む。同じ本文は繰り返し差し込まない。
-3. プロセスの再開をはさんだ compact の後に Claude Code の不具合で付け直されない skill について、Skill ツールでの呼び直しを求める（どの Claude Code でも動く）。
+3. プロセスの再開をはさんだ compact の後に Claude Code の不具合で付け直されない skill について、Skill ツールでの呼び直しを求める。
 
-Python 3.9 以上で動作し、標準ライブラリだけを使う。hook は失敗しても会話を止めず、読めない物があれば何もしない。サブエージェントのイベントでは何もしない。
+Go のバイナリ `projects-core` のサブコマンド `hook instruction-refresh` として動く（実装は `go/internal/hooks/instructionrefresh/`）。hook は失敗しても会話を止めず、読めない物があれば何もしない。サブエージェントのイベントでは何もしない。
 
 ## compact の仕様でプロジェクト指示と読んだ plugin の Markdown が無くなる問題
 
@@ -38,7 +38,7 @@ transcript の `user` のテキストや `prompt` からプロジェクト指示
 
 Claude Code は hook 1つの追加の文脈を UTF-16 の単位で 10,000 文字で切るため、9,000 単位を超えるときは2つの hook に分けて出力する。2つでも入らない長さのときは、全文を状態ファイルと同じフォルダの `<session_id>-instructions.md` に書き、そのファイルを Read で読み直すよう求める文だけを出す。
 
-プロジェクト指示のブロックも `<session_id>.sources.json` の登録も無い会話（claude.ai のプロジェクトを使わない Claude Code）では何もしない。`CLAUDE.md` は対象外である。
+`CLAUDE.md` は対象外である。
 
 #### 読んだ plugin の Markdown
 
@@ -164,7 +164,7 @@ Claude Code の更新後にこの不具合が残っているかは、会話の�
 
 ## 状態ファイルと hook
 
-状態ファイルは `<一時フォルダ>/instruction-refresh/<session_id>.json`（Python の `tempfile.gettempdir()` が返すフォルダ）に会話ごとに1つ置く。書き込みは `fcntl` で排他する。テスト用に限り、環境変数 `INSTRUCTION_REFRESH_STATE_DIR` で状態ファイルの置き場所を変えられる（利用者の設定ではない）。ほかの hook がプロジェクト指示の元のファイルを知らせる `<session_id>.sources.json` も同じフォルダに置く。
+状態ファイルは `<一時フォルダ>/instruction-refresh/<session_id>.json`（環境変数 `TMPDIR`・`TEMP`・`TMP`、`/tmp` などを順に見て最初に書き込めるフォルダ）に会話ごとに1つ置く。書き込みは `flock` で排他する。テスト用に限り、環境変数 `INSTRUCTION_REFRESH_STATE_DIR` で状態ファイルの置き場所を変えられる（利用者の設定ではない）。ほかの hook がプロジェクト指示の元のファイルを知らせる `<session_id>.sources.json` も同じフォルダに置く。
 
 `SessionStart`（`compact`）の hook は状態ファイルに compact の記録（キー `compact`）を書く。
 
