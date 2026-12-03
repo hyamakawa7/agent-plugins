@@ -1,4 +1,4 @@
-# 会話の中の指示を今の本文に保つ hook
+# スレッドへの適用の hook
 
 `projects-core` の hook のうち、会話に入っている指示（プロジェクト指示、skill などの plugin の Markdown）を今の本文に保つ物の説明である。`hooks/instruction-refresh.py` が受け持ち、設定は無い。初期設定（skill `config-sync`）をしていないプロジェクトや、claude.ai のプロジェクトを使わない Claude Code の会話でも動く。
 
