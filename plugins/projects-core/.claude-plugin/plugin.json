@@ -1,6 +1,6 @@
 {
   "name": "projects-core",
-  "description": "Claude Projects のプロジェクト指示を自分の GitHub の設定リポジトリから同期する plugin。設定リポジトリは AGENTS.md の慣習どおりの多段の構成で書き、パス上の AGENTS.md を上から順につないでプロジェクト指示にする。初期設定をしたプロジェクトだけで動く。",
+  "description": "自分の GitHub の設定リポジトリの main の内容を、Claude Projects のプロジェクト指示とスレッドに自動で適用し続ける plugin。パス上の AGENTS.md を上から順につないで毎時プロジェクト指示に入れる（初期設定をしたプロジェクトだけ）。スレッドの途中でプロジェクト指示や skill が変わったら、そのスレッドに変更後の中身を入れる。compact でプロジェクト指示と読んだ skill の中身が要約に置き換わったら、元の中身を入れ直し、付け直されなかった skill は Skill ツールで呼び直すよう求める（初期設定が無くても動く）。",
   "author": {
     "name": "u-ichi"
   },

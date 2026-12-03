@@ -1,8 +1,8 @@
-# instruction-refresh
+# 会話の中の指示を今の本文に保つ hook
 
-会話に入っている指示（プロジェクト指示、skill などの plugin の Markdown）を今の本文に保つ plugin である。設定は無く、plugin を入れて有効にするだけで動く。hook だけで成り立ち、skill は持たない。hook に対応するのは Claude Code である。
+`projects-core` の hook のうち、会話に入っている指示（プロジェクト指示、skill などの plugin の Markdown）を今の本文に保つ物の説明である。`hooks/instruction-refresh.py` が受け持ち、設定は無い。初期設定（skill `config-sync`）をしていないプロジェクトや、claude.ai のプロジェクトを使わない Claude Code の会話でも動く。
 
-この plugin の役割は次の3つである。
+この hook の役割は次の3つである。
 
 1. compact の後に、claude.ai のプロジェクト（Claude Projects）のプロジェクト指示の全文と、全文を読んだ plugin の Markdown の今の本文を戻す。compact の仕様によって要約の言い換えだけになる物（プロセスの再開が無くても compact のたびに起きる）を入れ直す。
 2. Claude Projects の会話中に、同期された plugin の Markdown が新しいバージョンになったら、全文を読んだファイルの新しい本文を差し込む。プロジェクト指示の末尾の `原文: <owner>/<repo>@<SHA>` が変わったら、今のプロジェクト指示の全文を差し込む。同じ本文は繰り返し差し込まない。
@@ -12,7 +12,7 @@ Python 3.9 以上で動作し、標準ライブラリだけを使う。hook は�
 
 ## compact の仕様でプロジェクト指示と読んだ plugin の Markdown が無くなる問題
 
-検証の詳しい方法と結果は [プロジェクト指示の入れ直しの検証結果](docs/verification-project-instructions.md) にある。
+検証の詳しい方法と結果は [プロジェクト指示の入れ直しの検証結果](verification-project-instructions.md) にある。
 
 ### 何が起きるかと原因
 
@@ -20,9 +20,9 @@ claude.ai のプロジェクト（Claude Projects）だけにある「プロジ�
 
 会話の途中で読んだ plugin の Markdown（skill の references や playbook など、手順を書いた物）も compact で要約に置き換わる。Claude Code は compact の直後に、読んだか編集したファイルのうち最近更新された5つまでを読み直し、5,000 トークンを超えるファイルはパスだけになる（[Claude Code 公式文書（Context window）](https://code.claude.com/docs/en/context-window.md)）。それ以外は要約の言い換えだけが残る。
 
-`CLAUDE.md` は Claude Code が compact の後に自分で入れ直すため、この plugin の対象外である。
+`CLAUDE.md` は Claude Code が compact の後に自分で入れ直すため、この hook の対象外である。
 
-### この plugin の対処
+### この hook の対処
 
 #### プロジェクト指示
 
@@ -30,7 +30,7 @@ Claude Code の compact では PreCompact、要約の作成、SessionStart（`so
 
 `SessionStart`（`source` が `compact`）の hook は次の順にプロジェクト指示を取り出し、前置きを付けて `additionalContext` で出力する。いずれも取れなければ何もしない。
 
-1. 状態ファイルと同じフォルダの `<session_id>.sources.json` に `{"instructions": {"path": "<絶対パス>"}}` があれば、そのパスが指すファイルの今の全文を使う。このファイルはこの plugin ではなくほかの hook が書く（会話の途中でプロジェクト指示を新しい版に差し替える hook が、元のファイルを知らせるため）。読めないか空のときは次へ進む。
+1. 状態ファイルと同じフォルダの `<session_id>.sources.json` に `{"instructions": {"path": "<絶対パス>"}}` があれば、そのパスが指すファイルの今の全文を使う。このファイルはこの hook ではなくほかの hook が書く（会話の途中でプロジェクト指示を新しい版に差し替える hook が、元のファイルを知らせるため）。読めないか空のときは次へ進む。
 2. transcript の最初の `user` の行にあるプロジェクト指示のブロックの中身を使う。
 3. transcript から取れないときは、`UserPromptSubmit` の hook が状態ファイルに保存した内容を使う。transcript のファイルが無い環境のために、`UserPromptSubmit` の hook は `prompt` に同じ形のブロックがあれば中身を状態ファイルに保存する（新しい物で上書きする）。
 
@@ -46,7 +46,7 @@ Claude Code は hook 1つの追加の文脈を UTF-16 の単位で 10,000 文字
 - 対象は、実パスが `~/.claude/plugins` の下にある Markdown と、`Skill` ツールの結果の `Base directory for this skill:` の行が示すフォルダの下にある Markdown である。`Read` ツールや Bash の `cat` で全文を読んだ `SKILL.md` もほかの Markdown と同じ条件で記録する（`Skill` ツールでは呼べず、`SKILL.md` を `Read` で読む skill があるため）。`Skill` ツールで呼んだだけの skill の `SKILL.md` は2つ目の問題の対処で戻すため、記録しない。
 - `SessionStart`（`compact`）で、状態ファイルに記録した Markdown に加えて、transcript にある全文の読み取り（`offset`・`limit` なしの `Read` ツールと、Bash の `cat` で全文が出た物）も「戻す対象」にする。状態ファイルが無くなっても戻す対象が欠けないようにするためである。
 - `PreToolUse` の hook が戻す対象から次の3つを除き、残りのファイルの今の本文を `additionalContext` で差し込む。1回に 9,000 UTF-16 単位まで差し込み、入らない分は次の tool の呼び出しで続ける。差し込みの途中でファイルの内容が変わったときは、今の本文の最初から差し込み直す。
-  - 最後の `compact_boundary` の行の後に、`attachment.type` が `file` でそのパスの attachment があり、行がファイル全体を示していて（`startLine` が 1 で `numLines` が `totalLines` と同じ）、中身が今のファイルの本文と同じ物（Claude Code が今の全文を付け直した物）。パスだけの `compact_file_reference` や、一部だけの物、古い本文の物は付け直されていない物として扱い、今の本文を差し込む。付け直された本文の sha256 は状態ファイルに残す。
+  - 最後の `compact_boundary` の行の後に、`attachment.type` が `file` でそのパスの attachment があり、行がファイル全体を示していて（`startLine` が 1 で `numLines` が `totalLines` と同じ）、中身が今のファイルの本文と同じ物（Claude Code が今の全文を付け直した物）。パスだけの `compact_file_reference` や、一部だけの物、更新前の本文の物は付け直されていない物として扱い、今の本文を差し込む。付け直された本文の sha256 は状態ファイルに残す。
   - compact の後に同じ見方で全文を読み直した物。
   - Claude Code か `Skill` ツールで本文が戻った skill の `SKILL.md`（同じ本文が2回入らないようにするため）。最後の `compact_boundary` の行の後の `invoked_skills` の attachment で付け直された skill については `skills[].content` の1行目の `Base directory for this skill:` の行が示すフォルダの `SKILL.md` を、compact の後に `Skill` ツールで呼び直した skill についてはその `SKILL.md` を除く。
 - その `PreToolUse` の tool が戻す対象のファイルを `offset`・`limit` なしの `Read` で読むときは、`Read` の結果と差し込みで同じ本文が2回入らないようにそのファイルを差し込まない。`Read` の結果が全文なら `PostToolUse` で戻ったと数え、`Read` が止められたか一部だけのときは次の `PreToolUse` で差し込む。
@@ -55,11 +55,11 @@ Claude Code は hook 1つの追加の文脈を UTF-16 の単位で 10,000 文字
 
 ### 測定結果
 
-合成の場面での測定（169 回）では、プロジェクト指示の全文を入れ直すことで、compact の後のルール違反が平均 13.7 件から 1.5 件に減った。同じ測定では手順書ファイルを読み直させる案は差が出なかった（何もしない実行でもモデルが自分で読み直していた）。この plugin は、モデルが自分で読み直さなかった場合にも今の本文が会話に入るように、読んだ plugin の Markdown を戻す。
+合成の場面での測定（169 回）では、プロジェクト指示の全文を入れ直すことで、compact の後のルール違反が平均 13.7 件から 1.5 件に減った。同じ測定では手順書ファイルを読み直させる案は差が出なかった（何もしない実行でもモデルが自分で読み直していた）。この hook は、モデルが自分で読み直さなかった場合にも今の本文が会話に入るように、読んだ plugin の Markdown を戻す。
 
 ## Claude Code の不具合で skill の本文が付け直されない問題
 
-検証の詳しい方法と結果は [skill の付け直しと呼び直しの検証結果](docs/verification-skill-reattach.md) にある。
+検証の詳しい方法と結果は [skill の付け直しと呼び直しの検証結果](verification-skill-reattach.md) にある。
 
 ### 何が起きるかと原因
 
@@ -67,7 +67,7 @@ Claude Code 2.1.328、2.1.330、2.1.331 で確認した Claude Code の不具合
 
 Claude Code の compact は、プロセスが持つ「呼んだ skill の一覧」にある skill の本文を compact の後に付け直す。プロセスを終了して同じ会話を再開（resume）すると、この一覧は直前の compact で付け直した内容（それまで compact が無ければ空）に戻る。そのため、再開より前に呼んだ skill が一覧から落ち、次の compact で付け直されない。
 
-![プロセスの再開と compact で skill の本文と Claude Code が持つ一覧が変わる流れ](images/skill-reattach.png)
+![プロセスの再開と compact で skill の本文と Claude Code が持つ一覧が変わる流れ](../images/skill-reattach.png)
 
 図は横が時間の順（skill を呼ぶ、プロセスの終了、再開、compact）、縦が「会話の中の skill の本文」「Claude Code が持つ呼んだ skill の一覧」「モデルから skill が見えるか」の3段である。
 
@@ -85,7 +85,7 @@ Claude Code の中のどの処理を直すべきかは外からは分からな�
 
 この不具合は Claude Code のものであり、プロセスの終了と再開が多い使い方ほど起きやすい。claude.ai のプロジェクト（Claude Projects）では、返信を終えて次の入力を待つ間に Claude Code のプロセスが終了し、次の入力で会話を再開する。観測した会話では、返信を終えてから次の入力まで6分半以上空いた6回の全部で、プロセスが終了して再開していた。`claude -p --resume` を繰り返す使い方や、Claude Code を閉じて `--resume` で続ける使い方でも同じ順になる。
 
-### この plugin の対処
+### この hook の対処
 
 この処理はどの Claude Code でも使える。対象はすべての skill である。
 
@@ -105,7 +105,7 @@ transcript のファイルが無いときは、`PostToolUse` で記録した `Sk
 - 最後の `ARGUMENTS: ...` の行は有っても無くてもよい。
 - `[... skill content truncated for compaction` で切られた本文は先頭部分で比べる。
 
-比べた結果が同じなら差し込まない（本文が二重に入ることはない）。違えば（呼んだ後に skill が更新された場合）、frontmatter を除き `${CLAUDE_SKILL_DIR}` を skill のフォルダで埋めた今の本文を1回差し込む。hook では Claude Code が付け直す本文を止められないため、Claude Code が付け直した古い本文も会話に残り、古い本文と今の本文の両方が会話に入る。差し込む見出しには「付け直された本文の代わりに、これに従ってください」と示す。
+比べた結果が同じなら差し込まない（本文が二重に入ることはない）。違えば（呼んだ後に skill が更新された場合）、frontmatter を除き `${CLAUDE_SKILL_DIR}` を skill のフォルダで埋めた今の本文を1回差し込む。hook では Claude Code が付け直す本文を止められないため、Claude Code が付け直した更新前の本文も会話に残り、更新前の本文と今の本文の両方が会話に入る。差し込む見出しには「付け直された本文の代わりに、これに従ってください」と示す。
 
 ただし、今の `SKILL.md` に `Skill` ツールの引数（`$ARGUMENTS`、`$ARGUMENTS[n]`、`$n`、`${NAME}`）が残っていて展開できないときは、本文を差し込まず、`Skill` ツールで呼び直して引数を展開するよう求める1行だけを出す。
 
@@ -116,7 +116,7 @@ transcript のファイルが無いときは、`PostToolUse` で記録した `Sk
 1つ目の会話では compact が2回起きた。
 
 - 1回目（2026-11-24）は compact の前に4つの skill を呼んだ。うち2つはプロセスの再開より前、2つは再開の後に呼んだ。付け直されたのは再開の後に呼んだ2つだけだった。
-- 2回目（同日）は1回目の後に呼び直しを含め5つの skill を呼んだが、その後にプロセスの再開が5回あった。付け直されたのは1回目に付け直された2つだけで、本文も1回目の時点のままだった。その間に skill が更新されていても古い本文が残った。
+- 2回目（同日）は1回目の後に呼び直しを含め5つの skill を呼んだが、その後にプロセスの再開が5回あった。付け直されたのは1回目に付け直された2つだけで、本文も1回目の時点のままだった。その間に skill が更新されていても更新前の本文が残った。
 
 2つ目の会話でも compact が2回起きた。
 
@@ -140,7 +140,7 @@ transcript のファイルが無いときは、`PostToolUse` で記録した `Sk
 
 作業の一覧（TaskCreate で作る物）、plan mode の計画、動いているバックグラウンドの処理の一覧は欠落するかどうか未確認である。作業の一覧については、2つ目の会話では5件とも compact の前に完了しており、3つ目の会話では未完了の作業が1件ある状態で compact したが、作業の一覧にあたる物は compact の後に付いていなかった。ただし Claude Code が作業の一覧を compact の後に付け直す作りかどうかが分からないため、欠落とは判断できない。plan mode の計画と動いているバックグラウンドの処理の一覧は、観測した会話では compact の時点で使っていなかった。
 
-この不具合への対処としてこの plugin が補うのは skill だけである。未確認の物は補っていない。
+この不具合への対処としてこの hook が補うのは skill だけである。未確認の物は補っていない。
 
 ### 確認の方法
 
@@ -182,24 +182,13 @@ Claude Code の更新後にこの不具合が残っているかは、会話の�
 }
 ```
 
-`pending` と `delivered` のパスは plugin の世代のフォルダ（`~gN`）を今の世代に読み替えた物である。`PreToolUse` で決まった物があるたびに書き直す。ほかの hook はこの記録を読んで、同じ本文を二重に入れないようにできる。状態ファイルはこの plugin 以外は書かない。古い版の状態ファイル（`files` の値が `true`）は「見たが、戻ったかは分からない」として読む。
+`pending` と `delivered` のパスは plugin の世代のフォルダ（`~gN`）を今の世代に読み替えた物である。`PreToolUse` で決まった物があるたびに書き直す。ほかの hook はこの記録を読んで、同じ本文を二重に入れないようにできる。状態ファイルはこの hook 以外は書かない。古い版の状態ファイル（`files` の値が `true`）は「見たが、戻ったかは分からない」として読む。
 
-登録する hook は `SessionStart`（matcher `compact`、hook 2つ）、`UserPromptSubmit`、`PreToolUse`（`*`）、`PostToolUse`（`*`）である。
-
-## 入れ方
-
-Claude Code では次のコマンドを順に実行する。
-
-```text
-/plugin marketplace add u-ichi/agent-plugins
-/plugin install instruction-refresh@u-ichi
-```
-
-claude.ai では https://claude.ai/customize/plugins の **Add** > **Add marketplace** で `u-ichi/agent-plugins` を追加して有効にする。
+`hooks/hooks.json` に登録する hook は `SessionStart`（matcher `compact`、hook 2つ）、`UserPromptSubmit`、`PreToolUse`（`*`）、`PostToolUse`（`*`）である。
 
 ## Claude Code 側で skill の不具合が直ったら
 
-プロセスの再開をはさんだ compact でも、呼んだ skill が全部 `invoked_skills` に入るようになれば、skill の呼び直しを求める処理は何も求めなくなる。この plugin は `invoked_skills` を見て判断するため、入れたままでも害は無い。
+プロセスの再開をはさんだ compact でも、呼んだ skill が全部 `invoked_skills` に入るようになれば、skill の呼び直しを求める処理は何も求めなくなる。この hook は `invoked_skills` を見て判断するため、入れたままでも害は無い。
 
 プロジェクト指示と読んだ plugin の Markdown を戻す処理は compact の仕様への対処であり、不具合とは別なので残る。
 
@@ -208,5 +197,5 @@ claude.ai では https://claude.ai/customize/plugins の **Add** > **Add marketp
 テストは次のコマンドで実行する。
 
 ```sh
-python3 -m unittest discover -s plugins/instruction-refresh/tests
+python3 -m unittest discover -s plugins/projects-core/tests
 ```

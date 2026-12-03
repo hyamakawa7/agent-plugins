@@ -44,7 +44,12 @@ def instruction_block(text):
 class HookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.hooks = json.loads((PLUGIN / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
+        registered = json.loads((PLUGIN / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
+        cls.hooks = {
+            event: [group for group in groups
+                    if any("instruction-refresh.py" in hook["command"] for hook in group["hooks"])]
+            for event, groups in registered.items()
+        }
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
