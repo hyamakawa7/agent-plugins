@@ -1,28 +1,28 @@
 # projects-core
 
-`projects-core` は Claude Projects のプロジェクト指示と auto mode の許可を自分の GitHub リポジトリで管理し、レビューして merge した内容だけがすべてのプロジェクトに自動で入り続けるようにする plugin である。公開の marketplace `u-ichi/agent-plugins` に配置する予定である。
+`projects-core` は Claude Projects のプロジェクト指示を自分の GitHub リポジトリで管理し、レビューして merge した内容だけがすべてのプロジェクトに自動で入り続けるようにする plugin である。公開の marketplace `u-ichi/agent-plugins` に配置する予定である。
 
 ## 解く課題と導入後の構成
 
-Claude Projects を複数使い、プロジェクト指示を自分で書いて保守する利用者を対象とする。導入前の4つの課題（①〜④）と、`projects-core` の導入でそれぞれが解ける箇所を同じ配置で示す。
+Claude Projects を複数使い、プロジェクト指示を自分で書いて保守する利用者を対象とする。導入前の3つの課題（①〜③）と、`projects-core` の導入でそれぞれが解ける箇所を同じ配置で示す。
 
 **導入前の課題と手作業の経路**
 
 ![導入前の課題と手作業の経路](images/problem-before.svg)
 
-導入前はプロジェクトごとに設定画面での直接編集かコーディネーターへの依頼を繰り返すしかなく、①履歴とレビューの欠如、②共通部分の写し漏れと食い違い、③書き込むまで気付けない UTF-8 16,000 バイトの上限、④セッションごとに消える auto mode の許可が課題になる。
+導入前はプロジェクトごとに設定画面での直接編集かコーディネーターへの依頼を繰り返すしかなく、①履歴とレビューの欠如、②共通部分の写し漏れと食い違い、③書き込むまで気付けない UTF-8 16,000 バイトの上限が課題になる。
 
 **projects-core 導入後の自動反映の流れ**
 
 ![projects-core 導入後の自動反映の流れ](images/solution-after.svg)
 
-導入後は自分の GitHub リポジトリ（設定リポジトリ）で PR をレビューして `main` に merge するだけで、`projects-core` が毎時 `AGENTS.md` を結合して上限を確認し、変更があったプロジェクトのコーディネーターへ置き換えを頼む。hook はセッションごとに許可を入れ直す。
+導入後は自分の GitHub リポジトリ（設定リポジトリ）で PR をレビューして `main` に merge するだけで、`projects-core` が毎時 `AGENTS.md` を結合して上限を確認し、変更があったプロジェクトのコーディネーターへ置き換えを頼む。
 
 設定リポジトリには任意のまとまりの段（`projects/<まとまり>/`）も置け、各プロジェクトの指示は merge 済みの同じ commit の内容にそろう。
 
 ## 責務
 
-プロジェクト指示の中身も、auto mode で許可するコマンドの中身も、すべて各自が自分の GitHub リポジトリ（以下「設定リポジトリ」）に書く。`projects-core` は中身を1行も持たず、各自の設定リポジトリの内容を読み取って組み立て、Claude Projects に入れる仕組みだけを受け持つ。
+プロジェクト指示の中身は、すべて各自が自分の GitHub リポジトリ（以下「設定リポジトリ」）に書く。`projects-core` は中身を1行も持たず、各自の設定リポジトリの内容を読み取って組み立て、Claude Projects に入れる仕組みだけを受け持つ。
 
 **plugin と設定リポジトリの受け持ち**
 
@@ -32,16 +32,15 @@ Claude Projects を複数使い、プロジェクト指示を自分で書いて�
 
 ### やること
 
-設定リポジトリの `main` を正として、次の4つを受け持つ。
+設定リポジトリの `main` を正として、次の3つを受け持つ。
 
 - ルートから対象プロジェクトのディレクトリまでのパス上にある `AGENTS.md` を上から順につないだ全文を、変わったときだけ各プロジェクトの指示に入れる。途中の段に `AGENTS.md` が無ければ飛ばす。
 - つないだ全文が UTF-8 で 16,000 バイトを超えていれば、入れずにコーディネーターへ知らせる。
 - どの commit を入れたかを、プロジェクト指示の末尾に付ける `原文:` 行と記録ファイルに残す。
-- 各自が各段の `settings.md` に書いた許可コマンドの表から `auto_mode_allow.json` を作り、クラウドのセッションのたびに `~/.claude/settings.json` へ入れる。
 
 ### やらないこと
 
-- 指示の中身（コーディネーターとスレッドの動き方、返信や PR の書き方、カード管理、外部モデルへの委任などの運用ルール）も、auto mode で許可するコマンドの中身も決めない。どちらも各自が自分の設定リポジトリに書く。
+- 指示の中身（コーディネーターとスレッドの動き方、返信や PR の書き方、カード管理、外部モデルへの委任などの運用ルール）は決めない。各自が自分の設定リポジトリに書く。
 - compact の後にプロジェクト指示の全文を戻すのは、別の plugin `claude-compact-restore` の役目である。
 
 ## 多段の指示の組み立て
@@ -56,9 +55,9 @@ Claude Projects を複数使い、プロジェクト指示を自分で書いて�
 
 `projects-core reflect` は連結した本文の末尾に `原文: <owner>/<repo>@<短い SHA>（AGENTS.md + projects/<まとまり>/AGENTS.md + projects/<まとまり>/<プロジェクト>/AGENTS.md）` の1行（`原文:` 行）を付ける。途中の段に `AGENTS.md` が無ければその段を飛ばしてつなぐ。まとまりの段は任意であり、まとまり無しで `projects/<プロジェクト>/` に直接置いてもよい。
 
-つないだ全文が UTF-8 で 16,000 バイトを超えたときはプロジェクト指示へ入れず、上限を超えたことをコーディネーターへ知らせる。設定の側も同じ考え方で、パス上の各段にある `settings.md` の許可コマンドの表を上から合わせて扱う。
+つないだ全文が UTF-8 で 16,000 バイトを超えたときはプロジェクト指示へ入れず、上限を超えたことをコーディネーターへ知らせる。
 
-ファイルの名前と書式、「深い階層ほど個別」という考え方は `AGENTS.md` の標準どおりであり、この plugin が無くても Claude Code や Codex でそのまま読める。一方で、`projects/` の下の1ディレクトリを1つの Claude Project に対応させること、パス上の `AGENTS.md` を上から順に足し合わせて1つのプロジェクト指示にすること、末尾に `原文:` 行を付けること、各段の `settings.md` と生成物 `auto_mode_allow.json` は `projects-core` 独自の決まりである。
+ファイルの名前と書式、「深い階層ほど個別」という考え方は `AGENTS.md` の標準どおりであり、この plugin が無くても Claude Code や Codex でそのまま読める。一方で、`projects/` の下の1ディレクトリを1つの Claude Project に対応させること、パス上の `AGENTS.md` を上から順に足し合わせて1つのプロジェクト指示にすること、末尾に `原文:` 行を付けること、各段の `settings.md` は `projects-core` 独自の決まりである。
 
 ## 仕組み
 
@@ -80,29 +79,17 @@ merge した内容は次の毎時の回に、変わったときだけ入る。
 
 組み立てた全文が UTF-8 で 16,000 バイトを超えたときは置き換えを依頼せず、上限を超えたことをコーディネーターへ知らせる。全プロジェクトの指示の大きさは `projects-core instruction-size` で事前に確かめられる。
 
-### auto mode の許可表の同期
-
-auto mode の classifier で何を許可するかは、各自が自分の設定リポジトリにある各段の `settings.md`（ルート、`projects/<まとまり>/settings.md`、`projects/<まとまり>/<プロジェクト>/settings.md`）の許可コマンドの表に書く。パス上の各段の許可表を上から合わせて扱う。ひな形リポジトリ `u-ichi/projects-core-config-template` のルートの `settings.md` にある表は空である。`projects-core` はすべての段の `settings.md` の表から `auto_mode_allow.json` を作るコマンド（`projects-core build-auto-mode-allow`）と、セッションのたびにそれを入れる hook だけを持つ。
-
-**auto mode の許可が入るまでの流れ**
-
-![auto mode の許可が入るまでの流れ](images/auto-mode-sync.svg)
-
-表の中身は各自の物で、plugin はセッションのたびに入れ直すだけ。
-
-各段の `settings.md` の許可コマンドの表を更新したら、`projects-core build-auto-mode-allow` で `auto_mode_allow.json` を作って設定リポジトリに含める。クラウドのセッションが始まると、`projects-core` の hook が設定リポジトリの `auto_mode_allow.json` を `~/.claude/settings.json` に入れる。セッションが終わるとコンテナごと消えるため、次のセッションでもまた入れ直す。
-
 ### 構成要素
 
-plugin `projects-core` は同期に使う Go のコマンド `projects-core`、2つの hook、初期設定や反映の手順をまとめた skill `config-sync` だけで構成する。
+plugin `projects-core` は同期に使う Go のコマンド `projects-core`、1つの hook、初期設定や反映の手順をまとめた skill `config-sync` だけで構成する。
 
-`projects-core` コマンドが持つのは、次の4つのサブコマンドと2つの hook の処理だけである。
+`projects-core` コマンドが持つのは、次の4つのサブコマンドと1つの hook の処理だけである。
 
+- `init`：対象プロジェクトと設定リポジトリの対応を初期設定・解除する。
 - `reflect`：ルートから対象プロジェクトまでのパス上にある `AGENTS.md` を上から順につなぎ、`原文:` 行を付けて UTF-8 で 16,000 バイト以下かを確かめる。
 - `instruction-size`：全プロジェクトの指示の大きさを事前に確かめる。
 - `instructions-unchanged`：前回入れた SHA からパス上の各段の `AGENTS.md` が変わっていないかを確かめる。毎時の回で変わっていないときに早く終えるために使う。
-- `build-auto-mode-allow`：すべての段の `settings.md` にある許可コマンドの表から `auto_mode_allow.json` を作る。
-- 2つの hook の処理：`update_project_settings` の後に `原文:` 行の SHA を記録する hook と、`auto_mode_allow.json` をセッションのたびに `~/.claude/settings.json` へ入れる hook。
+- 1つの hook の処理：`update_project_settings` の後に `原文:` 行の SHA を記録する hook。
 
 `projects-core` コマンドの本体は公開リポジトリの GitHub Releases から起動時に取得するため、`gh` が無い環境や認証が無い環境でも認証なしの `curl` で取得できる。
 
@@ -129,7 +116,7 @@ plugin `projects-core` は同期に使う Go のコマンド `projects-core`、2
 
 ![設定リポジトリのディレクトリ構成と標準・独自の区別](images/repo-tree.svg)
 
-`AGENTS.md` と `CLAUDE.md` は標準の形のまま置き、`projects/` の対応付けと各段の `settings.md`、生成物 `auto_mode_allow.json` だけをこの plugin 独自に定める。
+`AGENTS.md` と `CLAUDE.md` は標準の形のまま置き、`projects/` の対応付けと各段の `settings.md` だけをこの plugin 独自に定める。
 
 まとまりの段は任意であり、まとまり無しで `projects/<プロジェクト>/` に直接置いてもよい。各パスの標準・独自の区別と役割は次のとおり。
 
@@ -137,18 +124,17 @@ plugin `projects-core` は同期に使う Go のコマンド `projects-core`、2
 |--------------------------------------------------|--------------------------------------------|-------------------------------------------------------------------------------------------------------------------|
 | `AGENTS.md`                                      | 標準の形                                   | 一番上の段。全プロジェクト共通の指示。このリポジトリ自身で作業するときのルールもここに書く。                      |
 | `CLAUDE.md`                                      | 標準の形（Claude Code の import の書き方） | 中身は `@AGENTS.md` の1行。Claude Code で開いたときに `AGENTS.md` を読ませるために置く。                          |
-| `settings.md`                                    | 独自                                       | 一番上の段の設定。auto mode の classifier で許可するコマンドの表などを置く。                                      |
-| `auto_mode_allow.json`                           | 独自                                       | `projects-core build-auto-mode-allow` がすべての段の `settings.md` の表から作る生成物。                           |
+| `settings.md`                                    | 独自                                       | 一番上の段の設定。全プロジェクト共通の設定があれば書く。                                                          |
 | `projects/`                                      | 独自                                       | プロジェクトを置くディレクトリ。                                                                                  |
 | `projects/<まとまり>/AGENTS.md`                  | 標準の形                                   | まとまり（例：会社や製品）の段の指示。そのまとまりの下のすべてのプロジェクトに効く。                              |
 | `projects/<まとまり>/CLAUDE.md`                  | 標準の形（Claude Code の import の書き方） | 中身は `@AGENTS.md` の1行。Claude Code で開いたときにその段の `AGENTS.md` を読ませる。                            |
-| `projects/<まとまり>/settings.md`                | 独自                                       | まとまりの段の設定。そのまとまりの下のすべてのプロジェクトに効く許可コマンドの表などを置く。                      |
+| `projects/<まとまり>/settings.md`                | 独自                                       | まとまりの段の設定。そのまとまりの下のすべてのプロジェクトに共通する設定があれば書く。                            |
 | `projects/<まとまり>/<プロジェクト>/`            | 独自                                       | 1つの Claude Project に対応するディレクトリ。初期設定で Claude Project とこのディレクトリの対応を決めて記録する。 |
 | `projects/<まとまり>/<プロジェクト>/AGENTS.md`   | 標準の形                                   | そのプロジェクト固有の指示。無ければ上位の段の `AGENTS.md` だけが使われる。                                       |
 | `projects/<まとまり>/<プロジェクト>/CLAUDE.md`   | 標準の形（Claude Code の import の書き方） | 中身は `@AGENTS.md` の1行。Claude Code で開いたときにその段の `AGENTS.md` を読ませる。                            |
-| `projects/<まとまり>/<プロジェクト>/settings.md` | 独自                                       | そのプロジェクト固有の設定。リポジトリ、モデル、定期実行、許可コマンドの表などを書く。                            |
+| `projects/<まとまり>/<プロジェクト>/settings.md` | 独自                                       | そのプロジェクト固有の設定。リポジトリ、モデル、定期実行などを書く。                                              |
 
-ひな形リポジトリ `u-ichi/projects-core-config-template` には、最小のルートの `AGENTS.md` と `CLAUDE.md`、許可表が空のルートの `settings.md`、`projects/example/` の `AGENTS.md`・`CLAUDE.md`・`settings.md` が入っている。
+ひな形リポジトリ `u-ichi/projects-core-config-template` には、最小のルートの `AGENTS.md` と `CLAUDE.md`、`projects/example/` の `AGENTS.md`・`CLAUDE.md`・`settings.md` などのひな形が入っている。
 
 ## 制約
 

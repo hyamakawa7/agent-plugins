@@ -98,7 +98,7 @@ func (c checkout) close() {
 	}
 }
 
-func findRepo(repo string, clone bool) (checkout, error) {
+func findRepo(repo string) (checkout, error) {
 	_, name, _ := strings.Cut(repo, "/")
 	roots, err := filepath.Glob(env("PROJECTS_CORE_REPO_ROOT", "/home/*"))
 	if err != nil {
@@ -131,10 +131,8 @@ func findRepo(repo string, clone bool) (checkout, error) {
 	}
 	cache := filepath.Join(os.TempDir(), "projects-core")
 	path := filepath.Join(cache, name)
-	if clone {
-		if err := os.MkdirAll(cache, 0700); err != nil {
-			return checkout{}, err
-		}
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		return checkout{}, err
 	}
 	lock, err := lockDir(cache)
 	if err != nil {
@@ -142,10 +140,6 @@ func findRepo(repo string, clone bool) (checkout, error) {
 	}
 	if matches(path, repo) {
 		return checkout{path, lock}, nil
-	}
-	if !clone {
-		lock.Close()
-		return checkout{}, os.ErrNotExist
 	}
 	stage, err := os.MkdirTemp(cache, ".clone-")
 	if err != nil {

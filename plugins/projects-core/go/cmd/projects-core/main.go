@@ -10,7 +10,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"projectscore/internal/hooks/automode"
 	"projectscore/internal/hooks/configsync"
 )
 
@@ -21,7 +20,7 @@ func env(key, fallback string) string {
 	return fallback
 }
 
-const usage = "usage: projects-core {init --repo <owner>/<name> --project <directory> [--current <file>] | init --remove | reflect | instructions-unchanged [ref] | instruction-size [--repo <owner>/<name>] | build-auto-mode-allow [--repo <owner>/<name>] [--check] | hook {config-sync|auto-mode}}"
+const usage = "usage: projects-core {init --repo <owner>/<name> --project <directory> [--current <file>] | init --remove | reflect | instructions-unchanged [ref] | instruction-size [--repo <owner>/<name>] | hook config-sync}"
 
 func invalid() (int, error) { return 2, errors.New(usage) }
 func main() {
@@ -40,7 +39,7 @@ func run(args []string) (int, error) {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var repo, project, currentPath string
-	var remove, check bool
+	var remove bool
 	switch cmd {
 	case "init":
 		fs.StringVar(&project, "project", "", "")
@@ -53,11 +52,8 @@ func run(args []string) (int, error) {
 			return nil
 		})
 		fallthrough
-	case "build-auto-mode-allow", "instruction-size":
+	case "instruction-size":
 		fs.StringVar(&repo, "repo", "", "")
-		if cmd == "build-auto-mode-allow" {
-			fs.BoolVar(&check, "check", false, "")
-		}
 	case "hook", "reflect", "instructions-unchanged":
 	default:
 		return invalid()
@@ -68,7 +64,7 @@ func run(args []string) (int, error) {
 	args = fs.Args()
 	switch cmd {
 	case "hook":
-		if len(args) != 1 || (args[0] != "auto-mode" && args[0] != "config-sync") {
+		if len(args) != 1 || args[0] != "config-sync" {
 			return invalid()
 		}
 	case "instructions-unchanged":
@@ -86,8 +82,8 @@ func run(args []string) (int, error) {
 	if repo != "" && !validRepo(repo) {
 		return invalid()
 	}
-	if cmd == "instruction-size" || cmd == "build-auto-mode-allow" {
-		return worktree(cmd, repo, check)
+	if cmd == "instruction-size" {
+		return worktree(repo)
 	}
 	dir, err := filepath.Abs(env("PROJECTS_CORE_DIR", "/mnt/project-files/projects-core"))
 	if err != nil {
@@ -108,7 +104,7 @@ func run(args []string) (int, error) {
 				return 1, fmt.Errorf("%s: invalid UTF-8", currentPath)
 			}
 		}
-		c, e := findRepo(repo, true)
+		c, e := findRepo(repo)
 		if e != nil {
 			return 1, e
 		}
@@ -136,7 +132,7 @@ func run(args []string) (int, error) {
 		return 0, nil
 	}
 	if err != nil {
-		return failure(cmd, args, err)
+		return failure(cmd, err)
 	}
 	defer lock.Close()
 	if cmd == "init" {
@@ -194,11 +190,11 @@ func run(args []string) (int, error) {
 	}
 	r, err := s.optional("repo")
 	if err != nil {
-		return failure(cmd, args, err)
+		return failure(cmd, err)
 	}
 	p, err := s.optional("project-dir")
 	if err != nil {
-		return failure(cmd, args, err)
+		return failure(cmd, err)
 	}
 	if r == "" || p == "" {
 		if cmd == "reflect" {
@@ -208,13 +204,13 @@ func run(args []string) (int, error) {
 	}
 	s.repo, s.project = strings.TrimSpace(r), strings.TrimSpace(p)
 	if !validRepo(s.repo) || !validProject(s.project) {
-		return failure(cmd, args, errors.New("invalid repo or project-dir"))
+		return failure(cmd, errors.New("invalid repo or project-dir"))
 	}
 	switch cmd {
 	case "reflect":
 		msg, e := s.reflect()
 		if e != nil {
-			return failure(cmd, args, e)
+			return failure(cmd, e)
 		}
 		fmt.Println(msg)
 	case "instructions-unchanged":
@@ -226,41 +222,18 @@ func run(args []string) (int, error) {
 			fmt.Println("変わりなし")
 		}
 	case "hook":
-		if args[0] == "config-sync" {
-			return configsync.Run(dir, s.write), nil
-		}
-		c, e := findRepo(s.repo, false)
-		if errors.Is(e, os.ErrNotExist) {
-			return 0, nil
-		}
-		if e != nil {
-			return failure(cmd, args, e)
-		}
-		defer c.close()
-		marker := filepath.Join(os.TempDir(), "projects-core-main-fetched")
-		if !exists(marker) && fetchMain(c.dir) == nil {
-			os.WriteFile(marker, nil, 0600)
-		}
-		data, e := fromGit(c.dir, mainRef)("auto_mode_allow.json")
-		if errors.Is(e, os.ErrNotExist) {
-			return 0, nil
-		}
-		return automode.Run([]byte(data), e), nil
+		return configsync.Run(dir, s.write), nil
 	}
 	return 0, nil
 }
 
-func failure(cmd string, args []string, err error) (int, error) {
+func failure(cmd string, err error) (int, error) {
 	switch cmd {
 	case "reflect":
 		fmt.Printf("失敗: projects-core reflect が止まった（%s）\n", strings.Join(strings.Fields(err.Error()), " "))
 		return 0, nil
 	case "instructions-unchanged":
 		return 0, nil
-	case "hook":
-		if args[0] == "auto-mode" {
-			return automode.Run(nil, err), nil
-		}
 	}
 	return 1, err
 }

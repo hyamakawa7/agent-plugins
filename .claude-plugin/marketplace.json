@@ -25,7 +25,7 @@
     {
       "name": "projects-core",
       "source": "./plugins/projects-core",
-      "description": "Claude Projects のプロジェクト指示と auto mode の許可表を自分の GitHub の設定リポジトリから同期する plugin。設定リポジトリは AGENTS.md の慣習どおりの多段の構成で書き、パス上の AGENTS.md を上から順につないでプロジェクト指示にする。初期設定をしたプロジェクトだけで動く。"
+      "description": "Claude Projects のプロジェクト指示を自分の GitHub の設定リポジトリから同期する plugin。設定リポジトリは AGENTS.md の慣習どおりの多段の構成で書き、パス上の AGENTS.md を上から順につないでプロジェクト指示にする。初期設定をしたプロジェクトだけで動く。"
     }
   ]
 }

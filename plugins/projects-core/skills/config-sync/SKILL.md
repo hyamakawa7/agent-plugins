@@ -1,6 +1,6 @@
 ---
 name: config-sync
-description: projects-core で新しい Claude Project を初期設定するとき、毎時の定期実行で設定リポジトリの main をプロジェクト指示に反映するとき、projects-core の利用をやめて元の指示に戻すとき、設定リポジトリの AGENTS.md や settings.md を変える PR を出すときに呼ぶ。
+description: projects-core で新しい Claude Project を初期設定するとき、毎時の定期実行で設定リポジトリの main をプロジェクト指示に反映するとき、projects-core の利用をやめて元の指示に戻すとき、設定リポジトリの AGENTS.md を変える PR を出すときに呼ぶ。
 ---
 
 # config-sync
@@ -14,7 +14,7 @@ description: projects-core で新しい Claude Project を初期設定すると�
 使い方は次のとおりである。
 
 ```text
-usage: projects-core {init --repo <owner>/<name> --project <directory> [--current <file>] | init --remove | reflect | instructions-unchanged [ref] | instruction-size [--repo <owner>/<name>] | build-auto-mode-allow [--repo <owner>/<name>] [--check] | hook {config-sync|auto-mode}}
+usage: projects-core {init --repo <owner>/<name> --project <directory> [--current <file>] | init --remove | reflect | instructions-unchanged [ref] | instruction-size [--repo <owner>/<name>] | hook config-sync}
 ```
 
 - 状態は共有フォルダ `/mnt/project-files/projects-core/` に置かれ（環境変数 `PROJECTS_CORE_DIR` で変えられる）、プロジェクトごとに別の場所になる。そのため `init` と `reflect` は必ず対象プロジェクトの中のセッションで実行する。
@@ -69,6 +69,3 @@ usage: projects-core {init --repo <owner>/<name> --project <directory> [--curren
 設定リポジトリに PR を出すスレッドが行う。
 
 - 指示（各段の `AGENTS.md`）を変える PR を出す前に、設定リポジトリの clone のルートで `projects-core instruction-size`（`origin` から `<owner>/<name>` を取れない環境では `--repo <owner>/<name>` を付ける）を実行し、全プロジェクトが UTF-8 で 16,000 バイト以下であることを確かめる。
-- 各段の `settings.md` の `## auto mode の classifier で許可するコマンド` の表を変えたら、リポジトリのルートで `projects-core build-auto-mode-allow`（`origin` から `<owner>/<name>` を取れない環境では `--repo <owner>/<name>` を付ける）を実行して `auto_mode_allow.json` を作り直し、同じ PR に入れる（`--check` を付けると一致だけを確かめられる）。
-- 表は3列（見出し行、区切り行、各行）で書く。2列目が分類（rule）、3列目が classifier にそのまま渡る英文である。見出し行、区切り行、各行のどれも行の先頭を `|` で始める（先頭が `|` でない行は表の行として読まれず、許可に入らない）。セルに `|` を書かない（`\|` も不可）。空のセルを作らない。`auto_mode_allow.json` の各項目は `Pre-authorized by the user <owner> for <対象> (<2列目>, reviewed in <owner>/<name> <path>): <3列目>` の形で作られ、先頭に `$defaults` が入る。
-- hook `auto-mode` がクラウドのセッションのたびに設定リポジトリの `auto_mode_allow.json` を `~/.claude/settings.json` に入れる。
