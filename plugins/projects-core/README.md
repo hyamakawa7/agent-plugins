@@ -1,6 +1,6 @@
 # projects-core
 
-`projects-core` は Claude Projects のプロジェクト指示を自分の GitHub リポジトリで管理し、レビューして merge した内容だけがすべてのプロジェクトに自動で入り続けるようにする plugin である。公開の marketplace `u-ichi/agent-plugins` に配置する予定である。
+`projects-core` は Claude Projects のプロジェクト指示を自分の GitHub リポジトリで管理し、レビューして merge した内容だけがすべてのプロジェクトに自動で入り続けるようにする plugin である。
 
 ## 解く課題と導入後の構成
 
@@ -41,7 +41,38 @@ Claude Projects を複数使い、プロジェクト指示を自分で書いて�
 ### やらないこと
 
 - 指示の中身（コーディネーターとスレッドの動き方、返信や PR の書き方、カード管理、外部モデルへの委任などの運用ルール）は決めない。各自が自分の設定リポジトリに書く。
-- compact の後にプロジェクト指示の全文を戻すのは、別の plugin `claude-compact-restore` の役目である。
+- 会話に入っているプロジェクト指示と plugin の Markdown を今の本文に保つこと（compact 後の復元、会話中の更新の差し込み、付け直されなかった skill の呼び直し）は、別の plugin `instruction-refresh` の役目である。
+
+## 推奨運用
+
+ひな形から作った自分の private 設定リポジトリ1つに、各段の指示と設定（`AGENTS.md`・`settings.md`）と、自分の plugin（`.claude-plugin/marketplace.json`・`plugins/<plugin>/`）を並べて管理し、全プロジェクトへ配る運用を勧める。
+
+**設定リポジトリ1つから指示と plugin が届く2つの経路**
+
+![設定リポジトリ1つから指示と plugin が届く2つの経路](images/config-delivery-paths.svg)
+
+設定リポジトリ1つに指示と plugin を並べて置けば、プロジェクト指示は毎時の同期で、skill・hook・output style は marketplace 経由で全プロジェクトのセッションに届く。
+
+**plugin の中身とセッションでの動き**
+
+![plugin の中身とセッションでの動き](images/plugin-contents.svg)
+
+`skills/<名前>/SKILL.md`、`hooks/hooks.json`、`output-styles/<名前>.md`、`tools/` を1つの plugin に並べて置くと、それぞれ異なる仕組みでセッションに効く。
+
+- **plugin の名前の決め方**：`~/.claude/plugins/synced/` の下のフォルダ名は plugin の名前になり、skill や hook は `ls -td ~/.claude/plugins/synced/*/<plugin>*/...` のように名前で自分のフォルダを探す。そのため、名前は有効にしているすべての marketplace の plugin の中で重ならず、ほかの plugin の名前の先頭部分にもならないようにする。`plugin` や `skill` のような種類の語や汎用の語は使わず、何をするかを表す名前にする。
+- **plugin のフォルダと世代**：同期された plugin のフォルダは `manifest.json` の `generation` に合わせて `<plugin>`（`generation` が無いか 1）か `<plugin>~g<世代>` になり、前の世代のフォルダが残ることがある。今のフォルダは `manifest.json` の `generation` で決まる（`instruction-refresh` もこの規則で今のフォルダを選ぶ）。
+
+**PR の merge から開いている会話への反映までの流れ**
+
+![PR の merge から開いている会話への反映までの流れ](images/update-delivery.svg)
+
+変更が `main` に merge されると指示と plugin がそれぞれの経路で届き、開いている会話に残る古い本文は `instruction-refresh` が今の本文へ差し替える。
+
+**共通の仕組みと各自の設定リポジトリの境界**
+
+![共通の仕組みと各自の設定リポジトリの境界](images/shared-vs-own-boundary.svg)
+
+公開の plugin とひな形は指示の同期・16,000 バイトの確認・読んだ指示を今の本文に保つ仕組みと CI の確認を受け持ち、各自の設定リポジトリは運用ルールの指示と自分の skill・hook・output style を受け持つ。
 
 ## 多段の指示の組み立て
 
@@ -97,16 +128,17 @@ plugin `projects-core` は同期に使う Go のコマンド `projects-core`、1
 
 ### 必要な環境
 
-- Claude の Team か Enterprise プランで Claude Projects が使えること
+- Claude Projects が使える Claude のアカウント（個人プランでも使える）
 - クラウドの環境（Default でよい）
 - GitHub
 
 ### 手順
 
-1.  公開のひな形リポジトリ `u-ichi/projects-core-config-template`（GitHub の template repository）を開き、「Use this template」から自分の private リポジトリを作る。public リポジトリの fork は private にできないため、fork では作らない。
-2.  Claude の設定（<a href="https://claude.ai/customize/plugins" target="_blank" rel="noopener noreferrer">https://claude.ai/customize/plugins</a>）で marketplace `u-ichi/agent-plugins` を足し、`projects-core` を入れる。同じ marketplace にある `claude-compact-restore`（compact の後にプロジェクト指示の全文を戻す plugin）もあわせて入れることを勧める。
-3.  Claude Project の Repositories に、手順 1 で作った自分の設定リポジトリを入れる。対象のリポジトリには Claude GitHub App が入っている必要がある。
-4.  project chat で「skill『config-sync』の『新しいプロジェクトに入れる』に従って初期設定して」と頼む。初期設定ではプロジェクトのディレクトリ（例：`projects/clinial/cliniconnect`）と Claude Project の対応が決まり、設定リポジトリ名が記録され、最初の反映と毎時の定期実行が作られる。
+1.  公開のひな形リポジトリ [`u-ichi/projects-core-config-template`](https://github.com/u-ichi/projects-core-config-template)（GitHub の template repository）を開き、「Use this template」から自分の private リポジトリを作る。public リポジトリの fork は private にできないため、fork では作らない。
+2.  Claude の設定（<a href="https://claude.ai/customize/plugins" target="_blank" rel="noopener noreferrer">https://claude.ai/customize/plugins</a>）で marketplace `u-ichi/agent-plugins` を足し、`projects-core` とあわせて `instruction-refresh`（会話に入っているプロジェクト指示と plugin の Markdown を今の本文に保つ plugin）を入れることを勧める。
+3.  同じ <a href="https://claude.ai/customize/plugins" target="_blank" rel="noopener noreferrer">https://claude.ai/customize/plugins</a> で、手順 1 で作った自分の設定リポジトリを marketplace として足し、自分の plugin を入れる。
+4.  Claude Project の Repositories に、手順 1 で作った自分の設定リポジトリを入れる。対象のリポジトリには Claude GitHub App が入っている必要がある。
+5.  project chat で「skill『config-sync』の『新しいプロジェクトに入れる』に従って初期設定して」と頼む。初期設定ではプロジェクトのディレクトリ（例：`projects/acme/web`）と Claude Project の対応が決まり、設定リポジトリ名が記録され、最初の反映と毎時の定期実行が作られる。
 
 ## 設定リポジトリの構成
 
@@ -116,7 +148,7 @@ plugin `projects-core` は同期に使う Go のコマンド `projects-core`、1
 
 ![設定リポジトリのディレクトリ構成と標準・独自の区別](images/repo-tree.svg)
 
-`AGENTS.md` と `CLAUDE.md` は標準の形のまま置き、`projects/` の対応付けと各段の `settings.md` だけをこの plugin 独自に定める。
+`AGENTS.md`、`CLAUDE.md`、`.claude-plugin/marketplace.json`、`plugins/<plugin>/` は標準の形のまま置き、`projects/` の対応付けと各段の `settings.md` だけをこの plugin 独自に定める。
 
 まとまりの段は任意であり、まとまり無しで `projects/<プロジェクト>/` に直接置いてもよい。各パスの標準・独自の区別と役割は次のとおり。
 
@@ -125,6 +157,8 @@ plugin `projects-core` は同期に使う Go のコマンド `projects-core`、1
 | `AGENTS.md`                                      | 標準の形                                   | 一番上の段。全プロジェクト共通の指示。このリポジトリ自身で作業するときのルールもここに書く。                      |
 | `CLAUDE.md`                                      | 標準の形（Claude Code の import の書き方） | 中身は `@AGENTS.md` の1行。Claude Code で開いたときに `AGENTS.md` を読ませるために置く。                          |
 | `settings.md`                                    | 独自                                       | 一番上の段の設定。全プロジェクト共通の設定があれば書く。                                                          |
+| `.claude-plugin/marketplace.json`                | 標準の形（Claude Code の plugin marketplace） | 設定リポジトリを marketplace として登録するための定義ファイル。自分の plugin の一覧を書く。                    |
+| `plugins/<plugin>/`                              | 標準の形（Claude Code の plugin）          | 自分の plugin を置くディレクトリ。中に `skills/`、`hooks/hooks.json`、`output-styles/`、`tools/` を置く。         |
 | `projects/`                                      | 独自                                       | プロジェクトを置くディレクトリ。                                                                                  |
 | `projects/<まとまり>/AGENTS.md`                  | 標準の形                                   | まとまり（例：会社や製品）の段の指示。そのまとまりの下のすべてのプロジェクトに効く。                              |
 | `projects/<まとまり>/CLAUDE.md`                  | 標準の形（Claude Code の import の書き方） | 中身は `@AGENTS.md` の1行。Claude Code で開いたときにその段の `AGENTS.md` を読ませる。                            |
@@ -134,11 +168,11 @@ plugin `projects-core` は同期に使う Go のコマンド `projects-core`、1
 | `projects/<まとまり>/<プロジェクト>/CLAUDE.md`   | 標準の形（Claude Code の import の書き方） | 中身は `@AGENTS.md` の1行。Claude Code で開いたときにその段の `AGENTS.md` を読ませる。                            |
 | `projects/<まとまり>/<プロジェクト>/settings.md` | 独自                                       | そのプロジェクト固有の設定。リポジトリ、モデル、定期実行などを書く。                                              |
 
-ひな形リポジトリ `u-ichi/projects-core-config-template` には、最小のルートの `AGENTS.md` と `CLAUDE.md`、`projects/example/` の `AGENTS.md`・`CLAUDE.md`・`settings.md` などのひな形が入っている。
+ひな形リポジトリ [`u-ichi/projects-core-config-template`](https://github.com/u-ichi/projects-core-config-template) には、最小のルートの `AGENTS.md` と `CLAUDE.md`、`projects/example/` の `AGENTS.md`・`CLAUDE.md`・`settings.md`、`.claude-plugin/marketplace.json`、および skill・hook・output style を1つずつ持つ見本の plugin `plugins/example/` などのひな形が入っている。
 
 ## 制約
 
 - プロジェクト指示の上限は UTF-8 で 16,000 バイトである。これは Claude Projects 側の上限であり、超えたときは反映を依頼せずコーディネーターへ知らせる。PR を出す前に `projects-core instruction-size` で全プロジェクトの大きさを確かめておくとよい。
 - 設定の画面や会話で直接変えたプロジェクト指示は、次の反映で設定リポジトリの内容に上書きされる。残したい変更は設定リポジトリに PR で入れる。
-- ひな形リポジトリ `u-ichi/projects-core-config-template` を後から直しても、「Use this template」で作った自分の設定リポジトリには反映されない。
+- ひな形リポジトリ [`u-ichi/projects-core-config-template`](https://github.com/u-ichi/projects-core-config-template) を後から直しても、「Use this template」で作った自分の設定リポジトリには反映されない。
 

@@ -1,0 +1,104 @@
+<svg viewBox="0 0 1030 518" width="1030" height="518" role="img" aria-label="plugin の中身とセッションでの動き" xmlns="http://www.w3.org/2000/svg" font-family="&quot;Noto Sans JP&quot;, &quot;Hiragino Sans&quot;, &quot;Hiragino Kaku Gothic ProN&quot;, &quot;Yu Gothic UI&quot;, Meiryo, sans-serif">
+  <rect x="0" y="0" width="1030" height="518" fill="#ffffff"/>
+  <defs>
+    <marker id="diagram-plugin-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <polygon points="0 1, 10 5, 0 9" fill="#1d2b3e"/>
+    </marker>
+  </defs>
+
+  <g data-name="plugins/&lt;plugin&gt;/">
+    <rect x="12" y="16" width="308" height="430" rx="10" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="24" y="38" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">plugins/&lt;plugin&gt;/</text>
+  </g>
+
+  <g data-name="plugin を有効にしたセッション">
+    <rect x="652" y="16" width="366" height="430" rx="10" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="664" y="38" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">plugin を有効にしたセッション</text>
+  </g>
+
+  <g data-name="output-styles/&lt;名前&gt;.md">
+    <rect x="28" y="54" width="276" height="72" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="166" y="84" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">output-styles/&lt;名前&gt;.md</text>
+    <text x="166" y="108" text-anchor="middle" fill="#4a5a70" font-size="14">frontmatter に force-for-plugin: true</text>
+  </g>
+
+  <g data-name="skills/&lt;名前&gt;/SKILL.md">
+    <rect x="28" y="146" width="276" height="68" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="166" y="176" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">skills/&lt;名前&gt;/SKILL.md</text>
+    <text x="166" y="200" text-anchor="middle" fill="#4a5a70" font-size="14">手順・ルール（description 付き）</text>
+  </g>
+
+  <g data-name="tools/">
+    <rect x="28" y="248" width="276" height="62" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="166" y="276" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">tools/</text>
+    <text x="166" y="298" text-anchor="middle" fill="#4a5a70" font-size="14">skill・hook から呼ぶコマンド</text>
+  </g>
+
+  <g data-name="hooks/hooks.json">
+    <rect x="28" y="344" width="276" height="72" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="166" y="376" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">hooks/hooks.json</text>
+    <text x="166" y="400" text-anchor="middle" fill="#4a5a70" font-size="14">イベントごとに自動実行</text>
+  </g>
+
+  <g data-name="有効にした全セッション">
+    <rect x="668" y="54" width="334" height="210" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="835" y="92" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">有効にした全セッション</text>
+    <text x="835" y="126" text-anchor="middle" fill="#4a5a70" font-size="14">
+      <tspan x="835" dy="0">output style をその style に切替</tspan>
+      <tspan x="835" dy="30">skill の description が一覧に出て</tspan>
+      <tspan x="835" dy="20">場面で読まれる</tspan>
+      <tspan x="835" dy="30">登録された hook が毎回動く</tspan>
+    </text>
+  </g>
+
+  <g data-name="Claude Projects のセッション限定">
+    <rect x="668" y="330" width="334" height="90" rx="8" fill="#ffffff" stroke="#173c6f" stroke-width="1.5"/>
+    <text x="835" y="362" text-anchor="middle" fill="#0f1b2d" font-size="16" font-weight="700">Claude Projects のセッション限定</text>
+    <text x="835" y="388" text-anchor="middle" fill="#4a5a70" font-size="14">
+      <tspan x="835" dy="0">CLAUDE_CODE_PROJECTS_SESSION=1 のとき</tspan>
+      <tspan x="835" dy="20">だけ後続を実行（それ以外は exit 0）</tspan>
+    </text>
+  </g>
+
+  <g data-from="skills/&lt;名前&gt;/SKILL.md" data-to="tools/" data-kind="sync">
+    <line x1="166" y1="214" x2="166" y2="246" fill="none" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-plugin-arrow)"/>
+    <text x="178" y="235" text-anchor="start" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">呼ぶ</text>
+  </g>
+
+  <g data-from="hooks/hooks.json" data-to="tools/" data-kind="sync">
+    <line x1="166" y1="344" x2="166" y2="312" fill="none" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-plugin-arrow)"/>
+    <text x="178" y="333" text-anchor="start" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">呼ぶ</text>
+  </g>
+
+  <g data-from="output-styles/&lt;名前&gt;.md" data-to="有効にした全セッション" data-kind="sync">
+    <line x1="304" y1="90" x2="666" y2="90" fill="none" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-plugin-arrow)"/>
+    <text x="486" y="78" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">force-for-plugin: true で適用</text>
+  </g>
+
+  <g data-from="skills/&lt;名前&gt;/SKILL.md" data-to="有効にした全セッション" data-kind="async">
+    <line x1="304" y1="180" x2="666" y2="180" fill="none" stroke="#1d2b3e" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#diagram-plugin-arrow)"/>
+    <text x="486" y="168" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">description を一覧表示・場面で読む</text>
+  </g>
+
+  <g data-from="hooks/hooks.json" data-to="有効にした全セッション" data-kind="sync">
+    <path d="M 304 358 H 592 V 238 H 666" fill="none" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-plugin-arrow)"/>
+    <text x="466" y="346" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">全セッションで動く hook</text>
+  </g>
+
+  <g data-from="hooks/hooks.json" data-to="Claude Projects のセッション限定" data-kind="sync">
+    <line x1="304" y1="392" x2="666" y2="392" fill="none" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-plugin-arrow)"/>
+    <text x="486" y="410" text-anchor="middle" fill="#4a5a70" font-size="14" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">
+      <tspan x="486" dy="0">[ "$CLAUDE_CODE_PROJECTS_SESSION" = 1 ]</tspan>
+      <tspan x="486" dy="18">|| exit 0; を先頭に置く</tspan>
+    </text>
+  </g>
+
+  <g data-name="凡例">
+    <rect x="12" y="460" width="1006" height="44" rx="8" fill="none" stroke="#8a9bb3" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="28" y="487" fill="#4a5a70" font-size="14" font-weight="700">凡例</text>
+    <line x1="88" y1="482" x2="128" y2="482" stroke="#1d2b3e" stroke-width="1.5" marker-end="url(#diagram-plugin-arrow)"/>
+    <text x="138" y="487" fill="#4a5a70" font-size="14">自動適用・同期呼び出し</text>
+    <line x1="322" y1="482" x2="362" y2="482" stroke="#1d2b3e" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#diagram-plugin-arrow)"/>
+    <text x="372" y="487" fill="#4a5a70" font-size="14">場面に応じた読み込み</text>
+  </g>
+</svg>

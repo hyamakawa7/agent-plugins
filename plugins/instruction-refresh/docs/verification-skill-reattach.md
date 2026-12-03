@@ -94,7 +94,7 @@ project の skill（各 14,408 文字を複数、および 120,162 文字の大�
 - 自動テスト：15 件のテストがあり、次のコマンドで実行する。
 
 ```sh
-python3 -m unittest discover -s plugins/claude-compact-restore/tests
+python3 -m unittest discover -s plugins/instruction-refresh/tests
 ```
 
 ## 測れなかったこと・未確認・限界
@@ -115,5 +115,5 @@ python3 -m unittest discover -s plugins/claude-compact-restore/tests
 
 ### この plugin の hook の再確認
 
-1. `python3 -m unittest discover -s plugins/claude-compact-restore/tests` を実行する。
+1. `python3 -m unittest discover -s plugins/instruction-refresh/tests` を実行する。
 2. プロセスの再開をはさんだ compact 後の会話の記録 JSONL をそのまま hook に読ませ、compact の前に呼んだすべての skill のうち付け直されなかったものだけが返ること、呼び直し後の記録では何も出ないこと、処理時間を確認する。
