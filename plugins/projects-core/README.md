@@ -58,7 +58,7 @@
 
 - Claude Projects が使える Claude のアカウント（個人プランでも使える）
 - クラウドの環境（Default でよい）。hook と反映のコマンドはどれも Go のバイナリ `projects-core` で動き、`python3` は要らない。バイナリは初回に GitHub Releases から取得する
-- ローカルの Claude Code では、Windows 11（x64）でも Git Bash で `instruction-refresh` フックを実行できる。
+- ローカルの Claude Code では、Windows 11（x64）でも Git Bash で `instruction-refresh` フックを実行できる。Claude Code がフックを `cmd.exe` 経由で実行する場合も動作する。
 - GitHub
 
 ### 手順
