@@ -8,6 +8,19 @@ CLAUDE_PLUGIN_ROOT=$(cd "$here/.." && pwd) || exit 1
 export CLAUDE_PLUGIN_ROOT
 godir="$here/../go"
 
+case $(uname -s) in
+  Linux) goos=linux ;;
+  Darwin) goos=darwin ;;
+  MINGW*|MSYS*|CYGWIN*) goos=windows ;;
+  *) goos=$(uname -s | tr '[:upper:]' '[:lower:]') ;;
+esac
+
+cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
+if [ "$goos" = windows ]; then
+  cache_home=$(cygpath -u "$cache_home") || exit 1
+fi
+cache_root="$cache_home/projects-core"
+
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi
 }
@@ -26,14 +39,13 @@ compute_hash() {
 # find notices directory changes and overwrites that preserve file mtimes.
 source_hash() {
   [ -d "$godir" ] || { echo "projects-core: no go sources at $godir" >&2; return 1; }
-  root="${XDG_CACHE_HOME:-$HOME/.cache}/projects-core"
   key=$(sha256 <<EOF
 $godir
 EOF
 )
   key=${key%% *}
   key=${key%"${key#????????????????}"}
-  rec="$root/source-hash.$key"
+  rec="$cache_root/source-hash.$key"
   if [ -r "$rec" ] && read -r h <"$rec" && [ "${#h}" -eq 12 ]; then
     case $h in *[!0-9a-f]*) ;; *)
       changed=$(find "$godir" \( -newer "$rec" -o -cnewer "$rec" \) -print -quit 2>/dev/null) && [ -z "$changed" ] \
@@ -41,8 +53,8 @@ EOF
     esac
   fi
   hash_tmp=
-  if mkdir -p "$root" 2>/dev/null; then
-    hash_tmp=$(mktemp -d "$root/.source-hash.XXXXXX" 2>/dev/null) || hash_tmp=
+  if mkdir -p "$cache_root" 2>/dev/null; then
+    hash_tmp=$(mktemp -d "$cache_root/.source-hash.XXXXXX" 2>/dev/null) || hash_tmp=
     if [ -n "$hash_tmp" ] && ! ( : >"$hash_tmp/record" ) 2>/dev/null; then
       rmdir "$hash_tmp"
       hash_tmp=
@@ -68,11 +80,6 @@ fi
 
 hash=$(source_hash) || exit 1
 
-case $(uname -s) in
-  Linux) goos=linux ;;
-  Darwin) goos=darwin ;;
-  *) goos=$(uname -s | tr '[:upper:]' '[:lower:]') ;;
-esac
 case $(uname -m) in
   x86_64|amd64) goarch=amd64 ;;
   arm64|aarch64) goarch=arm64 ;;
@@ -80,10 +87,11 @@ case $(uname -m) in
 esac
 
 asset="projects-core-$goos-$goarch"
-dir="${XDG_CACHE_HOME:-$HOME/.cache}/projects-core/$hash"
+if [ "$goos" = windows ]; then asset="$asset.exe"; fi
+dir="$cache_root/$hash"
 bin="$dir/$asset"
 
-if [ -x "$bin" ]; then
+if [ -f "$bin" ] && { [ "$goos" = windows ] || [ -x "$bin" ]; }; then
   exec "$bin" "$@"
 fi
 
@@ -161,7 +169,11 @@ publish_shared() (
 build_local() {
   command -v go >/dev/null 2>&1 || { reason="$reason; go not found"; return 1; }
   rm -f "$tmp/$asset"
-  build_err=$(cd "$godir" && CGO_ENABLED=0 go build -o "$tmp/$asset" ./cmd/projects-core 2>&1 >/dev/null) \
+  build_out="$tmp/$asset"
+  if [ "$goos" = windows ]; then
+    build_out=$(cygpath -aw "$build_out") || { reason="$reason; could not resolve $tmp/$asset"; return 1; }
+  fi
+  build_err=$(cd "$godir" && CGO_ENABLED=0 go build -o "$build_out" ./cmd/projects-core 2>&1 >/dev/null) \
     || { reason="$reason; go build failed: $(printf '%s' "$build_err" | tail -c 300)"; return 1; }
 }
 
@@ -174,7 +186,7 @@ if restore_shared || {
   build_local
 }; then
   if [ -s "$tmp/$asset" ]; then
-    if chmod +x "$tmp/$asset" && mv -f "$tmp/$asset" "$bin"; then
+    if { [ "$goos" = windows ] || chmod +x "$tmp/$asset"; } && mv -f "$tmp/$asset" "$bin"; then
       if "$publish"; then publish_shared; fi
       rm -rf "$tmp" && exec "$bin" "$@"
     fi

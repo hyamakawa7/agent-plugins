@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,9 @@ const leaf = "projects/g/p"
 
 func setup(t *testing.T) fixture {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the Git fixture requires an executable POSIX shell wrapper")
+	}
 	r := t.TempDir()
 	f := fixture{t: t, root: r, bare: r + "/origin.git", seed: r + "/seed", state: r + "/state", clone: r + "/homes/b/claude-projects-config", bin: r + "/cli"}
 	cmd := exec.Command("go", "build", "-o", f.bin, ".")

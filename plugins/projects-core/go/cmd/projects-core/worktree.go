@@ -35,9 +35,9 @@ func worktree(repo string) (int, error) {
 		}
 		dir := filepath.Dir(path)
 		if d.Name() == "AGENTS.md" && dir != "projects" {
-			projects = append(projects, dir)
+			projects = append(projects, filepath.ToSlash(dir))
 			for p := filepath.Dir(dir); p != "."; p = filepath.Dir(p) {
-				groups[p] = true
+				groups[filepath.ToSlash(p)] = true
 			}
 		}
 		return nil

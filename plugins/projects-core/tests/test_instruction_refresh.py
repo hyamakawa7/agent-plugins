@@ -55,14 +55,15 @@ class HookTests(unittest.TestCase):
         cls.addClassCleanup(cache.cleanup)
         cls.cache = cache.name
         source_hash = subprocess.check_output(
-            [PLUGIN / "tools/projects-core", "--source-hash"], text=True,
+            ["sh", (PLUGIN / "tools/projects-core").as_posix(), "--source-hash"], text=True,
             env={**os.environ, "XDG_CACHE_HOME": cls.cache},
         ).strip()
         go_dir = PLUGIN / "go"
         goos, goarch = subprocess.check_output(
             ["go", "env", "GOHOSTOS", "GOHOSTARCH"], cwd=go_dir, text=True,
         ).split()
-        binary = Path(cls.cache) / "projects-core" / source_hash / f"projects-core-{goos}-{goarch}"
+        suffix = ".exe" if goos == "windows" else ""
+        binary = Path(cls.cache) / "projects-core" / source_hash / f"projects-core-{goos}-{goarch}{suffix}"
         binary.parent.mkdir(parents=True)
         subprocess.run(
             ["go", "build", "-o", binary, "./cmd/projects-core"], cwd=go_dir, check=True,
@@ -88,8 +89,7 @@ class HookTests(unittest.TestCase):
             "hook_event_name": hook, "session_id": "session",
             "transcript_path": str(self.transcript), "cwd": str(self.home), **overrides,
         }
-        command = registered["command"].replace("${CLAUDE_PLUGIN_ROOT}", str(PLUGIN))
-        result = subprocess.run(shlex.split(command), input=json.dumps(event), capture_output=True,
+        result = subprocess.run(["sh", "-c", registered["command"]], input=json.dumps(event), capture_output=True,
                                 encoding="utf-8", env=self.env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
@@ -344,12 +344,18 @@ class HookTests(unittest.TestCase):
         partial = self.write(self.plugins / "plugin/partial.md", "excluded offset body")
         truncated = self.write(self.plugins / "plugin/truncated.md", "excluded truncated body")
         link = self.plugins / "plugin/alias.md"
-        link.symlink_to(outside)
+        try:
+            link.symlink_to(outside)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
 
         self.assertIsNone(self.post("Skill", {"skill": "a:skill"}, {
             "content": [{"type": "text", "text": f"Base directory for this skill: {base}\nSkill-only body"}],
         }))
         for path in (installed, external, outside, link):
+            if path == link and not link.is_symlink():
+                continue
             self.assertIsNone(self.post_read(path))
         self.post_read(partial, {"file": {"startLine": 1, "numLines": 1, "totalLines": 1}}, offset=1)
         self.post_read(truncated, {"file": {"startLine": 1, "numLines": 1, "totalLines": 2}})
@@ -486,7 +492,10 @@ class HookTests(unittest.TestCase):
         direct = self.write(self.plugins / "direct file.md", "already changed on disk")
         indirect = self.write(self.plugins / "indirect.md", original)
         self.write(self.plugins / "twin.md", original)
-        self.post("Bash", {"command": f"cat -- {shlex.quote(str(direct))}"}, {"stdout": original})
+        cat, target = "cat", str(direct)
+        if os.name == "nt":
+            cat, target = "cat.exe", f"/{direct.drive[0].lower()}{direct.as_posix()[2:]}"
+        self.post("Bash", {"command": f"{cat} -- {shlex.quote(target)}"}, {"stdout": original})
         self.post("Bash", {"command": "printf output"}, {"stdout": original})
         self.post("Bash", {"command": f'for f in {shlex.quote(str(indirect))}; do cat "$f"; done'},
                   {"stdout": "before\n" + original.rstrip("\n") + "\nafter\n"})

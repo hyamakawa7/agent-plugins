@@ -3,6 +3,7 @@ package instructionrefresh
 import (
 	"io/fs"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -53,7 +54,14 @@ func bashOutput(response object, command, cwd string) (string, string) {
 		return stdout, ""
 	}
 	words := shellWords(command)
-	if len(words) == 0 || !slices.Contains([]string{"cat", "/bin/cat", "/usr/bin/cat"}, words[0]) {
+	if len(words) == 0 {
+		return stdout, ""
+	}
+	cat := words[0]
+	if runtime.GOOS == "windows" {
+		cat = strings.TrimSuffix(cat, ".exe")
+	}
+	if !slices.Contains([]string{"cat", "/bin/cat", "/usr/bin/cat"}, cat) {
 		return stdout, ""
 	}
 	args := words[1:]

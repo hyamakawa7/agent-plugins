@@ -7,12 +7,15 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
-	"syscall"
 	"unicode/utf8"
+
+	"projectscore/internal/filelock"
 )
 
 const mainRef = "origin/main"
@@ -25,7 +28,9 @@ func validRepo(repo string) bool {
 }
 
 func validProject(project string) bool {
-	return strings.HasPrefix(project, "projects/") && filepath.Clean(project) == project && !strings.Contains(project, "..") && !strings.ContainsAny(project, "\r\n")
+	return strings.HasPrefix(project, "projects/") && path.Clean(project) == project &&
+		!strings.Contains(project, "..") && !strings.ContainsAny(project, "\r\n") &&
+		(runtime.GOOS != "windows" || !strings.ContainsAny(project, "\\:"))
 }
 
 func git(dir string, args ...string) (string, error) {
@@ -76,11 +81,18 @@ func matches(dir, repo string) bool {
 }
 
 func lockDir(path string) (*os.File, error) {
-	f, err := os.Open(path)
+	var f *os.File
+	var err error
+	if runtime.GOOS == "windows" {
+		// LockFileEx requires a regular file handle.
+		f, err = os.OpenFile(filepath.Join(path, ".projects-core.lock"), os.O_RDWR|os.O_CREATE, 0600)
+	} else {
+		f, err = os.Open(path)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err = filelock.Lock(f); err != nil {
 		f.Close()
 		return nil, err
 	}
@@ -164,8 +176,8 @@ func paths(project string) []string {
 	result := []string{"AGENTS.md"}
 	dir := ""
 	for _, part := range strings.Split(project, "/") {
-		dir = filepath.Join(dir, part)
-		result = append(result, filepath.Join(dir, "AGENTS.md"))
+		dir = path.Join(dir, part)
+		result = append(result, path.Join(dir, "AGENTS.md"))
 	}
 	return result
 }

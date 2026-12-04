@@ -135,15 +135,17 @@ func registeredSource(path string) (*string, *string) {
 	if !ok || decode([]byte(raw), &source) != nil {
 		return nil, nil
 	}
-	path = stringValue(fields(source["instructions"])["path"])
+	path = shellPath(stringValue(fields(source["instructions"])["path"]))
 	if filepath.IsAbs(path) {
-		parts := strings.FieldsFunc(path, func(r rune) bool { return r == '/' })
-		parts = slices.DeleteFunc(parts, func(part string) bool { return part == "." })
-		prefix := "/"
-		if strings.HasPrefix(path, "//") && !strings.HasPrefix(path, "///") {
-			prefix = "//"
+		if filepath.Separator == '/' {
+			parts := strings.FieldsFunc(path, func(r rune) bool { return r == '/' })
+			parts = slices.DeleteFunc(parts, func(part string) bool { return part == "." })
+			prefix := "/"
+			if strings.HasPrefix(path, "//") && !strings.HasPrefix(path, "///") {
+				prefix = "//"
+			}
+			path = prefix + strings.Join(parts, "/")
 		}
-		path = prefix + strings.Join(parts, "/")
 		if text, ok := readText(path); ok && text != "" {
 			return &text, &path
 		}

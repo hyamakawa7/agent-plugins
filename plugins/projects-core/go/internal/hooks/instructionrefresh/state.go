@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"syscall"
+	"runtime"
 	"unicode/utf8"
+
+	"projectscore/internal/filelock"
 )
 
 type object map[string]any
@@ -194,16 +196,19 @@ func statePath(event object) string {
 	if !set {
 		root = filepath.Join(tempDirectory(), "instruction-refresh")
 	}
-	return filepath.Join(root, id+".json")
+	return filepath.Join(shellPath(root), id+".json")
 }
 
 func tempDirectory() string {
-	candidates := []string{os.Getenv("TMPDIR"), os.Getenv("TEMP"), os.Getenv("TMP"), "/tmp", "/var/tmp", "/usr/tmp", "."}
+	candidates := []string{os.Getenv("TMPDIR"), os.Getenv("TEMP"), os.Getenv("TMP")}
+	if runtime.GOOS != "windows" {
+		candidates = append(candidates, "/tmp", "/var/tmp", "/usr/tmp", ".")
+	}
 	for _, directory := range candidates {
 		if directory == "" {
 			continue
 		}
-		directory, err := filepath.Abs(directory)
+		directory, err := filepath.Abs(shellPath(directory))
 		if err != nil {
 			continue
 		}
@@ -227,7 +232,7 @@ func editState[T any](path string, change func(*state) T) (T, bool) {
 		return zero, false
 	}
 	defer file.Close()
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Lock(file); err != nil {
 		return zero, false
 	}
 	snapshot, err := io.ReadAll(file)

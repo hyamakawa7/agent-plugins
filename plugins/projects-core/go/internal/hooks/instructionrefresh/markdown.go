@@ -6,6 +6,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -36,9 +37,15 @@ func readText(path string) (string, bool) {
 
 func homeDirectory() string {
 	if home, exists := os.LookupEnv("HOME"); exists {
-		if home == "" {
+		if home != "" {
+			return shellPath(home)
+		}
+		if runtime.GOOS != "windows" {
 			return "/"
 		}
+	}
+	if runtime.GOOS == "windows" {
+		home, _ := os.UserHomeDir()
 		return home
 	}
 	if u, err := user.LookupId(fmt.Sprint(os.Getuid())); err == nil {
@@ -47,12 +54,24 @@ func homeDirectory() string {
 	return ""
 }
 
+// shellPath accepts the drive paths used by Git Bash alongside native paths.
+func shellPath(path string) string {
+	if runtime.GOOS == "windows" && len(path) >= 2 && path[0] == '/' && (len(path) == 2 || path[2] == '/') {
+		drive := path[1]
+		if 'A' <= drive && drive <= 'Z' || 'a' <= drive && drive <= 'z' {
+			return strings.ToUpper(path[1:2]) + ":/" + strings.TrimPrefix(path[2:], "/")
+		}
+	}
+	return path
+}
+
 func realPath(path, cwd string) string {
 	if strings.ContainsRune(path, 0) || strings.ContainsRune(cwd, 0) {
 		return ""
 	}
+	path, cwd = shellPath(path), shellPath(cwd)
 	if strings.HasPrefix(path, "~") {
-		first, rest, _ := strings.Cut(path, "/")
+		first, rest, _ := strings.Cut(filepath.ToSlash(path), "/")
 		var home string
 		if first == "~" {
 			home = homeDirectory()
@@ -72,12 +91,24 @@ func realPath(path, cwd string) string {
 			}
 			cwd = base + "/" + cwd
 		}
-		path = cwd + "/" + path
+		switch {
+		case filepath.VolumeName(path) != "":
+			var err error
+			path, err = filepath.Abs(path)
+			if err != nil {
+				return ""
+			}
+		case len(path) > 0 && os.IsPathSeparator(path[0]):
+			path = filepath.VolumeName(cwd) + path
+		default:
+			path = cwd + "/" + path
+		}
 	}
 
 	// Resolve links before processing '..', even when the file does not exist.
-	resolved := "/"
-	remaining := strings.Split(path, "/")
+	volume := filepath.VolumeName(path)
+	resolved := volume + string(filepath.Separator)
+	remaining := strings.Split(filepath.ToSlash(path[len(volume):]), "/")
 	links := 0
 	for len(remaining) > 0 {
 		part := remaining[0]
@@ -98,9 +129,13 @@ func realPath(path, cwd string) string {
 				return ""
 			}
 			if filepath.IsAbs(link) {
-				resolved = "/"
+				volume := filepath.VolumeName(link)
+				resolved = volume + string(filepath.Separator)
+				link = link[len(volume):]
+			} else if len(link) > 0 && os.IsPathSeparator(link[0]) {
+				resolved = filepath.VolumeName(resolved) + string(filepath.Separator)
 			}
-			remaining = append(strings.Split(link, "/"), remaining...)
+			remaining = append(strings.Split(filepath.ToSlash(link), "/"), remaining...)
 		}
 	}
 	return resolved
@@ -111,8 +146,15 @@ func isFile(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func beneath(path, root string) bool {
-	return root != "" && strings.HasPrefix(path, strings.TrimRight(root, "/")+"/")
+func relativeBelow(path, root string) string {
+	if path == "" || root == "" {
+		return ""
+	}
+	relative, err := filepath.Rel(root, path)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return relative
 }
 
 func markdownPath(path string, roots map[string]bool) bool {
@@ -120,7 +162,7 @@ func markdownPath(path string, roots map[string]bool) bool {
 		return false
 	}
 	for root := range roots {
-		if beneath(path, root) {
+		if relativeBelow(path, root) != "" {
 			return true
 		}
 	}
@@ -137,8 +179,8 @@ type identity struct {
 var generationSuffix = regexp.MustCompile(`~g(?:[2-9]|[1-9][0-9]+)$`)
 
 func (env environment) identity(path string) identity {
-	if beneath(path, env.syncedRoot) {
-		parts := strings.SplitN(strings.TrimPrefix(path, env.syncedRoot+"/"), "/", 3)
+	if relative := relativeBelow(path, env.syncedRoot); relative != "" {
+		parts := strings.SplitN(filepath.ToSlash(relative), "/", 3)
 		if len(parts) == 3 {
 			return identity{account: filepath.Join(env.syncedRoot, parts[0]),
 				plugin: generationSuffix.ReplaceAllString(parts[1], ""), relative: parts[2]}

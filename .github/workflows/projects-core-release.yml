@@ -47,11 +47,13 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p "$RUNNER_TEMP/dist"
-          for t in linux/amd64 linux/arm64 darwin/arm64; do
-            GOOS=${t%/*} GOARCH=${t#*/} go build -o "$RUNNER_TEMP/dist/projects-core-${t%/*}-${t#*/}" ./cmd/projects-core
+          for t in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+            asset="projects-core-${t%/*}-${t#*/}"
+            if [ "${t%/*}" = windows ]; then asset="$asset.exe"; fi
+            GOOS=${t%/*} GOARCH=${t#*/} go build -o "$RUNNER_TEMP/dist/$asset" ./cmd/projects-core
           done
           cd "$RUNNER_TEMP/dist"
-          sha256sum projects-core-linux-amd64 projects-core-linux-arm64 projects-core-darwin-arm64 > SHA256SUMS
+          sha256sum projects-core-linux-amd64 projects-core-linux-arm64 projects-core-darwin-arm64 projects-core-windows-amd64.exe > SHA256SUMS
           cat SHA256SUMS
       - name: Create release
         if: steps.exists.outputs.exists == 'false'
@@ -67,5 +69,6 @@ jobs:
             "$RUNNER_TEMP"/dist/projects-core-linux-amd64 \
             "$RUNNER_TEMP"/dist/projects-core-linux-arm64 \
             "$RUNNER_TEMP"/dist/projects-core-darwin-arm64 \
+            "$RUNNER_TEMP"/dist/projects-core-windows-amd64.exe \
             "$RUNNER_TEMP"/dist/SHA256SUMS \
             || gh release view "projects-core-$HASH" --json assets -q ".assets[].name" | grep -qx SHA256SUMS

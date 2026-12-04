@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
 func TestUnchangedReadKeepsExistingFileOrder(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	home := realPath(t.TempDir(), "")
+	if home == "" {
+		t.Fatal("could not resolve the fixture directory")
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("INSTRUCTION_REFRESH_STATE_DIR", home)
@@ -46,5 +47,40 @@ func TestUnchangedReadKeepsExistingFileOrder(t *testing.T) {
 	}
 	if string(got) != snapshot {
 		t.Fatalf("unchanged read rewrote existing state: %s", got)
+	}
+}
+
+func TestConcurrentStateEdits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
+	const writers = 8
+	var group sync.WaitGroup
+	start := make(chan struct{})
+	for i := range writers {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			<-start
+			_, ok := editState(path, func(s *state) struct{} {
+				s.After.set(fmt.Sprint(i), nil)
+				return struct{}{}
+			})
+			if !ok {
+				t.Errorf("state edit %d failed", i)
+			}
+		}()
+	}
+	close(start)
+	group.Wait()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s state
+	if err := decode(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.After == nil || len(s.After.keys) != writers {
+		t.Fatalf("lost concurrent state edits: %s", data)
 	}
 }
