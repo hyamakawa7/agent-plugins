@@ -184,8 +184,22 @@ func skillBases(content any, cwd string) []string {
 	return paths
 }
 
+func matchSkillName(base string, sourceID string, calls map[string]string, recent []string) string {
+	if name := calls[sourceID]; name != "" {
+		return name
+	}
+	folder := filepath.Base(base)
+	for i := len(recent) - 1; i >= 0; i-- {
+		if shortName(recent[i]) == folder {
+			return recent[i]
+		}
+	}
+	return folder
+}
+
 func transcriptSkillBases(event object, named map[string]string) map[string]bool {
 	calls := make(map[string]string)
+	var recent []string
 	bases := make(map[string]bool)
 	transcriptEntries(event, func(row object) bool {
 		content := fields(row["message"])["content"]
@@ -194,11 +208,27 @@ func transcriptSkillBases(event object, named map[string]string) map[string]bool
 		case "assistant":
 			for _, call := range toolUses(row) {
 				if id := stringValue(call["id"]); call["name"] == "Skill" && id != "" {
-					calls[id] = stringValue(fields(call["input"])["skill"])
+					name := stringValue(fields(call["input"])["skill"])
+					calls[id] = name
+					if name != "" {
+						recent = append(recent, name)
+					}
 				}
 			}
 		case "user":
 			if row["isMeta"] == true {
+				sourceID := stringValue(row["sourceToolUseID"])
+				for _, text := range textBlocks(content) {
+					line, _, _ := strings.Cut(text, "\n")
+					for _, base := range skillBases(line, cwd) {
+						if named != nil {
+							if name := matchSkillName(base, sourceID, calls, recent); name != "" {
+								named[name] = base
+							}
+						}
+						bases[base] = true
+					}
+				}
 				for _, base := range skillBases(content, cwd) {
 					bases[base] = true
 				}
@@ -222,6 +252,76 @@ func transcriptSkillBases(event object, named map[string]string) map[string]bool
 	return bases
 }
 
+type observedSkill struct {
+	id   string
+	name string
+	base string
+	path string
+	body string
+}
+
+func transcriptSkills(event object, after int) ([]observedSkill, []string, int) {
+	var observed []observedSkill
+	rows := 0
+	bases := make(map[string]bool)
+	calls := make(map[string]string)
+	var recent []string
+	transcriptEntries(event, func(row object) bool {
+		rows++
+		if boundary(row) {
+			observed = nil
+			clear(calls)
+			recent = nil
+			return true
+		}
+		content := fields(row["message"])["content"]
+		cwd := rowCWD(row, event)
+		switch row["type"] {
+		case "assistant":
+			for _, call := range toolUses(row) {
+				if id := stringValue(call["id"]); call["name"] == "Skill" && id != "" {
+					name := stringValue(fields(call["input"])["skill"])
+					calls[id] = name
+					if name != "" {
+						recent = append(recent, name)
+					}
+				}
+			}
+		case "user":
+			recordDelivery := func(raw any, id string) {
+				for _, text := range textBlocks(raw) {
+					line, body, _ := strings.Cut(text, "\n")
+					for _, base := range skillBases(line, cwd) {
+						bases[base] = true
+						if rows > after {
+							name := matchSkillName(base, id, calls, recent)
+							path := filepath.Join(base, "SKILL.md")
+							observed = append(observed, observedSkill{id, name, base, path, body})
+						}
+					}
+				}
+			}
+			if row["isMeta"] == true {
+				recordDelivery(content, stringValue(row["sourceToolUseID"]))
+			}
+			if failed(fields(row["toolUseResult"])) {
+				return true
+			}
+			for _, item := range array(content) {
+				block := fields(item)
+				id := stringValue(block["tool_use_id"])
+				_, found := calls[id]
+				if !found || block["type"] != "tool_result" || truth(block["is_error"]) {
+					continue
+				}
+				recordDelivery(block["content"], id)
+			}
+		}
+		return true
+	}, `"compact_boundary"`, `"Skill"`, "Base directory for this skill")
+	return observed, sortedKeys(bases), rows
+}
+
 type observedRead struct {
 	path    string
 	version string
@@ -241,6 +341,19 @@ func (env environment) transcriptReads(event object, roots map[string]bool, afte
 	calls := make(map[string]toolCall)
 	manifests := make(manifests)
 	var recent []string
+	recordRead := func(path string, shown any) {
+		id := env.identity(path)
+		if observed != nil {
+			if text, ok := shown.(string); ok {
+				observed.set(id, observedRead{path, digest(text)})
+			}
+			return
+		}
+		if !afterBoundary {
+			path = currentMarkdown(id, path, manifests)
+		}
+		recent = append(recent, path)
+	}
 	compacted := !afterBoundary
 	transcriptEntries(event, func(row object) bool {
 		if (afterBoundary || observed != nil) && boundary(row) {
@@ -281,34 +394,36 @@ func (env environment) transcriptReads(event object, roots map[string]bool, afte
 			if call.cwd == "" {
 				call.cwd = cwd
 			}
-			var path string
-			var shown any
 			if call.name == "Read" {
 				file := fields(result["file"])
 				if _, ok := integer(file["totalLines"]); !ok {
 					continue
 				}
-				path = wholeRead(call.args, result, call.cwd)
-				shown = valueOr(file, "content", block["content"])
-			} else {
-				_, path = bashOutput(result, stringValue(call.args["command"]), call.cwd)
-				shown = result["stdout"]
-			}
-			if !markdownPath(path, roots) {
+				if path := wholeRead(call.args, result, call.cwd); markdownPath(path, roots) {
+					recordRead(path, valueOr(file, "content", block["content"]))
+				}
 				continue
 			}
-			if observed != nil {
-				if text, ok := shown.(string); ok {
-					if call.name == "Bash" {
-						text = catContent(path, text)
+			command := stringValue(call.args["command"])
+			stdout, cat := bashOutput(result, command, call.cwd)
+			if cat != "" {
+				if markdownPath(cat, roots) {
+					if observed != nil {
+						stdout = catContent(cat, stdout)
 					}
-					observed.set(env.identity(path), observedRead{path, digest(text)})
+					recordRead(cat, stdout)
 				}
-			} else {
-				if !afterBoundary {
-					path = currentMarkdown(env.identity(path), path, manifests)
+				continue
+			}
+			if afterBoundary {
+				continue
+			}
+			for _, matched := range recordBash(command, stdout, "", call.cwd, roots, false) {
+				if observed == nil {
+					recordRead(matched, nil)
+				} else if raw, ok := readText(matched); ok {
+					recordRead(matched, raw)
 				}
-				recent = append(recent, path)
 			}
 		}
 		return true
