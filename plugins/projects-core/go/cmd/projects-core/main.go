@@ -65,11 +65,15 @@ func run(args []string) (int, error) {
 	args = fs.Args()
 	switch cmd {
 	case "hook":
-		if len(args) > 0 && args[0] == "instruction-refresh" {
-			return instructionrefresh.Run(args[1:], os.Stdin, os.Stdout), nil
-		}
-		if len(args) != 1 || args[0] != "config-sync" {
+		refresh := len(args) > 0 && args[0] == "instruction-refresh"
+		if !refresh && (len(args) != 1 || args[0] != "config-sync") {
 			return invalid()
+		}
+		if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+			return 0, nil
+		}
+		if refresh {
+			return instructionrefresh.Run(args[1:], os.Stdin, os.Stdout), nil
 		}
 	case "instructions-unchanged":
 		if len(args) > 1 {
