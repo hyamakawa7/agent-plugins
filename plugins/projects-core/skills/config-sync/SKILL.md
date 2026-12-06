@@ -24,8 +24,7 @@ usage: projects-core {init --repo <owner>/<name> --project <directory> [--curren
 
 そのプロジェクトの中のセッション（コーディネーターでもスレッドでもよい。設定リポジトリの `origin` から `main` を取得できる環境が必要）が行い、プロジェクト指示の置き換えだけはコーディネーターが行う。
 
-- 前提として、プロジェクトの Repositories に設定リポジトリ `<owner>/<name>` が入っていることを確認する。
-- 設定リポジトリの `main` に `<directory>/AGENTS.md`（空でもよい。例: `projects/example/AGENTS.md`、`projects/<project-group>/<project>/AGENTS.md`）を置く PR を先に merge しておく（`init` はこのファイルが `main` に無いと失敗する）。
+- 前提として、プロジェクトの Repositories に設定リポジトリ `<owner>/<name>` が入っていて、設定リポジトリの `main` に `<directory>/AGENTS.md`（空でもよい。例: `projects/example/AGENTS.md`、`projects/<project-group>/<project>/AGENTS.md`）があることを確認する（無ければ先に PR で `main` に置いてから進める。`init` はこのファイルが `main` に無いと失敗する）。
 - 置き換え前のプロジェクト指示の中身が設定リポジトリに無いときは、置き換えると消える。残したい中身があるときは、先に設定リポジトリの `AGENTS.md` に PR で入れて `main` に merge してから手順 3 以降を行う。
 - `init` は実行のたびに設定リポジトリの `origin` から `main` を取得してから `<directory>/AGENTS.md` を確かめる。そのため PR を merge した直後に続けて `init` してよい。
 
