@@ -22,9 +22,10 @@ usage: projects-core {init --repo <owner>/<name> --project <directory> [--curren
 
 ## 新しいプロジェクトに入れる
 
-コーディネーターが行う。
+そのプロジェクトの中のセッション（コーディネーターでもスレッドでもよい。設定リポジトリの `origin` から `main` を取得できる環境が必要）が行い、プロジェクト指示の置き換えだけはコーディネーターが行う。
 
-- 前提として、プロジェクトの Repositories に設定リポジトリ `<owner>/<name>` が入っていて、設定リポジトリの `main` に `<directory>/AGENTS.md`（例: `projects/example/AGENTS.md`、`projects/<project-group>/<project>/AGENTS.md`）があることを確認する。`init` はこのファイルが `main` に無いと失敗する。
+- 前提として、プロジェクトの Repositories に設定リポジトリ `<owner>/<name>` が入っていることを確認する。
+- 設定リポジトリの `main` に `<directory>/AGENTS.md`（空でもよい。例: `projects/example/AGENTS.md`、`projects/<project-group>/<project>/AGENTS.md`）を置く PR を先に merge しておく（`init` はこのファイルが `main` に無いと失敗する）。
 - 置き換え前のプロジェクト指示の中身が設定リポジトリに無いときは、置き換えると消える。残したい中身があるときは、先に設定リポジトリの `AGENTS.md` に PR で入れて `main` に merge してから手順 3 以降を行う。
 - `init` は実行のたびに設定リポジトリの `origin` から `main` を取得してから `<directory>/AGENTS.md` を確かめる。そのため PR を merge した直後に続けて `init` してよい。
 
@@ -34,8 +35,8 @@ usage: projects-core {init --repo <owner>/<name> --project <directory> [--curren
    - `--current` で渡した全文は `current.md` に残る。設定されていない状態（`init --remove` の後や最初）から `init` したときは、`--current` で渡した全文を `before-init.md` に書き（前からあれば書き換える）、`--current` を付けなかったとき（今の指示が空のとき）は空の `before-init.md` を書く。すでに設定されているプロジェクトでもう一度 `init` したとき（ディレクトリを直すときなど）は `before-init.md` を変えない。hook による置き換えと `init --remove` でも `before-init.md` は変わらず消えない。つまり `before-init.md` には `projects-core` に切り替える直前の指示が残る。
    - `--current` のファイルが空・無い・UTF-8 でないときは失敗し、何も書かれない。
    - `init` を実行すると前の依頼の記録（`requested`、`applied-sha`）が消え、`--current` を付けなければ `current.md` も消えるので、ディレクトリを直すためにもう一度 `init` したときや、切り戻した後にもう一度 `init` したときも、次の `reflect` で置き換えの依頼が出る。
-4. `projects-core reflect` を実行する。1行目は結果である。1行目が `反映 <sha>（依頼した）` のときだけ、コーディネーター自身が2行目以降の依頼文（`next.md` を `Read` して全文を `instructions` に入れ、`update_project_settings` を呼ぶ手順）どおりに置き換える。置き換えると hook `config-sync` が `原文:` 行の SHA を記録する。1行目が `反映 <sha> 上限超え` のときは置き換えず、2行目以降の知らせ（UTF-8 で 16,000 バイトを超えたので反映しておらず、設定リポジトリで削る PR を出す旨）を利用者に伝える。
-5. 毎時の定期実行（Scheduled task）を作る。プロンプトは「skill『config-sync』の『毎時の反映』に従う」とする。変わっていない回は1行で終わるため、モデルは小さいモデルでよい。
+4. `projects-core reflect` を実行する。1行目は結果である。1行目が `反映 <sha>（依頼した）` のときだけ、2行目以降の依頼文（`next.md` を `Read` して全文を `instructions` に入れ、`update_project_settings` を呼ぶ手順）どおりにコーディネーターが置き換える（スレッドが実行した場合は2行目以降の依頼文を変えずにそのままコーディネーターに渡す）。置き換えると hook `config-sync` が `原文:` 行の SHA を記録する。1行目が `反映 <sha> 上限超え` のときは置き換えず、2行目以降の知らせ（UTF-8 で 16,000 バイトを超えたので反映しておらず、設定リポジトリで削る PR を出す旨）を利用者に伝える。
+5. 下の「毎時の反映」を定期的に動かす仕組みを用意する。毎時の定期実行（Scheduled task）を「skill『config-sync』の『毎時の反映』に従う」で作るか、そのプロジェクトでほかの毎時の処理とまとめて動かす運用ならその手順に従う。変わっていない回は1行で終わるため、モデルは小さいモデルでよい。
 
 ## 毎時の反映
 
