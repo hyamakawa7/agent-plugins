@@ -999,6 +999,272 @@ class HookTests(unittest.TestCase):
         self.assertIn("REAL INSTRUCTIONS", context)
         self.assertNotIn(fake, context)
 
+    def test_live_update_tracks_metadata_only_skill_response_via_is_meta_transcript(self):
+        self.env["CLAUDE_CODE_PROJECTS_SESSION"] = "1"
+        account = self.plugins / "synced/main"
+        old = self.write(account / "thread-conduct/skills/coordinator-rules/SKILL.md",
+                         "---\nname: coordinator-rules\n---\n# ルール\n旧ルール本文\n")
+        self.write(account / "manifest.json", json.dumps({"plugins": [
+            {"name": "thread-conduct", "version": "1.0", "generation": 1}]}))
+
+        # Turn 1: UserPromptSubmit runs first (setting recovered_reads=True before any Skill call)
+        self.write_transcript(user("最初の質問"))
+        self.assertIsNone(self.submit("最初の質問"))
+
+        # Claude Code 2.1.328+: PostToolUse of Skill only gets metadata without inline content
+        self.assertIsNone(self.post("Skill", {"skill": "coordinator-rules"},
+                                    {"success": True, "commandName": "coordinator-rules"}))
+
+        # Claude Code appends tool_result and isMeta=True user message to transcript
+        call = calls("coordinator-rules")
+        call["message"]["content"][0]["id"] = "sk-coord"
+        rows = [
+            user("最初の質問"),
+            call,
+            user([{"type": "tool_result", "tool_use_id": "sk-coord",
+                   "content": "Launching skill: coordinator-rules"}],
+                 toolUseResult={"success": True, "commandName": "coordinator-rules"}),
+            user(f"Base directory for this skill: {old.parent}\n\n# ルール\n旧ルール本文\n",
+                 isMeta=True),
+        ]
+        self.write_transcript(*rows)
+
+        # Same generation: must not inject duplicate copy
+        self.assertIsNone(self.pre("Bash"))
+
+        # Generation 2 synced to disk
+        new = self.write(account / "thread-conduct~g2/skills/coordinator-rules/SKILL.md",
+                         "---\nname: coordinator-rules\n---\n# ルール\n更新後ルール本文\n")
+        self.write(account / "manifest.json", json.dumps({"plugins": [
+            {"name": "thread-conduct", "version": "2.0", "generation": 2}]}))
+
+        out = self.submit("次の質問")
+        self.assertIsNotNone(out)
+        context = out["additionalContext"]
+        self.assertIn(str(new), context)
+        self.assertIn("更新後ルール本文", context)
+        self.assertIsNone(self.pre("Bash"))
+        self.assertIsNone(self.submit("さらに次の質問"))
+
+    def test_live_update_skips_injection_when_skill_recalled_on_new_generation(self):
+        self.env["CLAUDE_CODE_PROJECTS_SESSION"] = "1"
+        account = self.plugins / "synced/main"
+        old = self.write(account / "thread-conduct/skills/coordinator-rules/SKILL.md",
+                         "---\nname: coordinator-rules\n---\n# ルール\n第1世代\n")
+        self.write(account / "manifest.json", json.dumps({"plugins": [
+            {"name": "thread-conduct", "version": "1.0", "generation": 1}]}))
+        call1 = calls("coordinator-rules")
+        call1["message"]["content"][0]["id"] = "sk1"
+        rows = [
+            call1,
+            user(f"Base directory for this skill: {old.parent}\n\n# ルール\n第1世代\n", isMeta=True),
+        ]
+        self.write_transcript(*rows)
+        self.assertIsNone(self.pre("Bash"))
+
+        # Generation 2 arrives, and Claude calls Skill("coordinator-rules") directly
+        new = self.write(account / "thread-conduct~g2/skills/coordinator-rules/SKILL.md",
+                         "---\nname: coordinator-rules\n---\n# ルール\n第2世代\n")
+        self.write(account / "manifest.json", json.dumps({"plugins": [
+            {"name": "thread-conduct", "version": "2.0", "generation": 2}]}))
+
+        # PreToolUse of Skill("coordinator-rules") must defer rather than double-injecting
+        self.assertIsNone(self.pre("Skill", tool_input={"skill": "coordinator-rules"}))
+        self.assertIsNone(self.post("Skill", {"skill": "coordinator-rules"},
+                                    {"success": True, "commandName": "coordinator-rules"}))
+        call2 = calls("coordinator-rules")
+        call2["message"]["content"][0]["id"] = "sk2"
+        rows.extend([
+            call2,
+            user(f"Base directory for this skill: {new.parent}\n\n# ルール\n第2世代\n", isMeta=True),
+        ])
+        self.write_transcript(*rows)
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_live_update_recovers_bash_subshell_read_from_transcript(self):
+        self.env["CLAUDE_CODE_PROJECTS_SESSION"] = "1"
+        account = self.plugins / "synced/main"
+        old_text = ("手順の行を確認する Markdown 本文です。\n" * 12)
+        old = self.write(account / "pstack/skills/poteto-mode/SKILL.md", old_text)
+        self.write(account / "manifest.json", json.dumps({"plugins": [
+            {"name": "pstack", "version": "1.0", "generation": 1}]}))
+        cmd = f'cat "$(ls -td {account}/pstack*/skills/poteto-mode/SKILL.md | head -1)"'
+        self.write_transcript(
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Bash", "id": "b1", "input": {"command": cmd}}]}},
+            user([{"type": "tool_result", "tool_use_id": "b1", "content": old_text}],
+                 toolUseResult={"stdout": old_text}),
+        )
+        new_text = ("更新された手順の行を確認する Markdown 本文です。\n" * 12)
+        new = self.write(account / "pstack~g2/skills/poteto-mode/SKILL.md", new_text)
+        self.write(account / "manifest.json", json.dumps({"plugins": [
+            {"name": "pstack", "version": "2.0", "generation": 2}]}))
+        out = self.pre("Bash")
+        self.assertIsNotNone(out)
+        self.assertIn(str(new), out["additionalContext"])
+        self.assertIn("更新された手順の行", out["additionalContext"])
+        self.assertIsNone(self.pre("Bash"))
+
+
+    def synced_skill(self, generation, body):
+        self.env["CLAUDE_CODE_PROJECTS_SESSION"] = "1"
+        account = self.plugins / "synced/main"
+        folder = "sample" if generation == 1 else f"sample~g{generation}"
+        self.write(account / "manifest.json", json.dumps({"plugins": [
+            {"name": "sample", "version": str(generation), "generation": generation}]}))
+        return self.write(account / folder / "skills/rules/SKILL.md", body)
+
+    def skill_call(self, call_id):
+        row = calls("rules")
+        row["message"]["content"][0]["id"] = call_id
+        return row
+
+    def skill_body(self, path, call_id, body=None):
+        if body is None:
+            body = path.read_text(encoding="utf-8")
+        return user(f"Base directory for this skill: {path.parent}\n\n{body}",
+                    isMeta=True, sourceToolUseID=call_id)
+
+    def test_cold_skill_recall_defers_live_injection(self):
+        old = self.synced_skill(1, "Old instructions.\n")
+        self.write_transcript(self.skill_call("old"), self.skill_body(old, "old"))
+        self.synced_skill(2, "New instructions.\n")
+
+        self.assertIsNone(self.pre("Skill", tool_input={"skill": "rules"}))
+
+    def test_skill_recall_supersedes_whole_read(self):
+        old = self.synced_skill(1, "Old instructions.\n")
+        self.write_transcript(self.skill_call("old"), self.skill_body(old, "old"))
+        self.assertIsNone(self.post_read(old))
+        new = self.synced_skill(2, "New instructions.\n")
+
+        self.assertIsNone(self.pre("Skill", tool_input={"skill": "rules"}))
+        self.assertIsNone(self.post("Skill", {"skill": "rules"}, {"success": True}))
+        self.write_transcript(self.skill_call("old"), self.skill_body(old, "old"),
+                              self.skill_call("new"), self.skill_body(new, "new"))
+        self.assertIsNone(self.pre("Bash"))
+        latest_text = "Latest instructions.\n"
+        self.synced_skill(3, latest_text)
+        self.assertIn(latest_text, self.submit("next")["additionalContext"])
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_cold_recovery_prefers_current_skill_body_to_old_whole_read(self):
+        old_text = "Old instructions.\n"
+        old = self.synced_skill(1, old_text)
+        new = self.synced_skill(2, "New instructions.\n")
+        self.write_transcript(
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Read", "id": "r1",
+                 "input": {"file_path": str(old)}}]}},
+            user([{"type": "tool_result", "tool_use_id": "r1", "content": old_text}],
+                 toolUseResult={"file": {"startLine": 1, "numLines": 1, "totalLines": 1,
+                                         "content": old_text}}),
+            self.skill_call("new"), self.skill_body(new, "new"),
+        )
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_whole_skill_delivery_ends_split_injection(self):
+        old = self.synced_skill(1, "Old instructions.\n")
+        self.write_transcript(self.skill_call("old"), self.skill_body(old, "old"))
+        self.assertIsNone(self.pre("Bash"))
+        new = self.synced_skill(2, ("新しい手順 " + "📝" * 24 + "\n") * 400)
+        first = self.submit("next")["additionalContext"]
+        self.assertIn("1/4", first)
+        self.assertLessEqual(len(first.encode("utf-16-le")) // 2, 9000)
+
+        self.assertIsNone(self.pre("Skill", tool_input={"skill": "rules"}))
+        self.assertIsNone(self.post("Skill", {"skill": "rules"}, {"success": True}))
+        self.write_transcript(self.skill_call("old"), self.skill_body(old, "old"),
+                              self.skill_call("new"), self.skill_body(new, "new"))
+        for _ in range(4):
+            self.assertIsNone(self.pre("Bash"))
+
+    def test_late_old_skill_body_triggers_update_on_next_prompt(self):
+        old = self.synced_skill(1, "Old instructions.\n")
+        rows = [user("begin"), self.skill_call("old")]
+        self.write_transcript(*rows)
+        self.assertIsNone(self.submit("begin"))
+        self.assertIsNone(self.post("Skill", {"skill": "rules"}, {"success": True},
+                                    tool_use_id="old"))
+        self.assertIsNone(self.pre("Bash"))
+        self.write_transcript(*rows, self.skill_body(old, "old"))
+
+        new_text = "New instructions.\n"
+        self.synced_skill(2, new_text)
+        out = self.submit("next")
+        self.assertIsNotNone(out)
+        self.assertIn(new_text, out["additionalContext"])
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_late_current_skill_body_defers_live_injection(self):
+        old = self.synced_skill(1, "Old instructions.\n")
+        rows = [self.skill_call("old"), self.skill_body(old, "old")]
+        self.write_transcript(*rows)
+        self.assertIsNone(self.pre("Bash"))
+        new = self.synced_skill(2, "New instructions.\n")
+        args = {"skill": "rules"}
+        self.assertIsNone(self.pre("Skill", tool_input=args))
+        rows.append(self.skill_call("new"))
+        self.write_transcript(*rows)
+        self.assertIsNone(self.post("Skill", args, {"success": True}, tool_use_id="new"))
+        self.assertIsNone(self.pre("Bash"))
+
+        self.write_transcript(*rows, self.skill_body(new, "new"))
+        self.assertIsNone(self.pre("Bash"))
+        latest_text = "Latest instructions.\n"
+        self.synced_skill(3, latest_text)
+        self.assertIn(latest_text, self.submit("next")["additionalContext"])
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_missing_skill_body_eventually_releases_pending_update(self):
+        old = self.synced_skill(1, "Old instructions.\n")
+        self.write_transcript(self.skill_call("old"), self.skill_body(old, "old"))
+        self.assertIsNone(self.pre("Bash"))
+        new_text = "New instructions.\n"
+        self.synced_skill(2, new_text)
+        args = {"skill": "rules"}
+        self.assertIsNone(self.pre("Skill", tool_input=args))
+        self.assertIsNone(self.post("Skill", args, {"success": True}, tool_use_id="missing"))
+        self.assertIsNone(self.pre("Bash"))
+        self.transcript.unlink()
+        contexts = [out["additionalContext"] for _ in range(20) if (out := self.pre("Bash"))]
+        self.assertEqual(len(contexts), 1)
+        self.assertIn(new_text, contexts[0])
+
+    def test_compact_recovers_bash_subshell_read_without_state(self):
+        skill = self.synced_skill(1, "Skill instructions.\n")
+        old_text = "The original notes were read in full.\n" * 12
+        self.write(skill.with_name("notes.md"), old_text)
+        cmd = f'cat "$(ls -td {self.plugins}/synced/main/sample*/skills/rules/notes.md | head -1)"'
+        self.write_transcript(
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Bash", "id": "b1", "input": {"command": cmd}}]}},
+            user([{"type": "tool_result", "tool_use_id": "b1", "content": old_text}],
+                 toolUseResult={"stdout": old_text}),
+            BOUNDARY,
+        )
+        new = self.synced_skill(2, "New skill instructions.\n").with_name("notes.md")
+        new_text = "The updated notes should be restored.\n" * 12
+        self.write(new, new_text)
+
+        self.compact()
+        out = self.pre("Bash")
+        self.assertIsNotNone(out)
+        self.assertIn(str(new), out["additionalContext"])
+        self.assertIn(new_text, out["additionalContext"])
+        self.assertIsNone(self.pre("Bash"))
+
+    def test_rendered_dynamic_skill_is_current_until_source_changes(self):
+        old = self.synced_skill(1, "今日: !`date +%F`\n規則は同じです。\n")
+        self.write_transcript(self.skill_call("old"),
+                              self.skill_body(old, "old", "今日: 2026-12-04\n規則は同じです。\n"))
+        self.assertIsNone(self.pre("Bash"))
+
+        new_text = "今日: !`date -u +%F`\n規則は同じです。\n"
+        self.synced_skill(2, new_text)
+        self.assertIn(new_text, self.submit("next")["additionalContext"])
+        self.assertIsNone(self.pre("Bash"))
+
 
 if __name__ == "__main__":
     unittest.main()
