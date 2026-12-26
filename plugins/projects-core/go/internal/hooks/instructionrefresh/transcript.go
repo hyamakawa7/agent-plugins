@@ -100,7 +100,7 @@ const instructionUpdate = "プロジェクト指示が更新されたので、ho
 
 func deliveredPath(pattern string) string {
 	if filepath.Separator == '\\' {
-		return pattern + "|[A-Za-z]:" + strings.ReplaceAll(pattern, "/", `[\\/]`)
+		return "(?:[A-Za-z]:)?" + strings.ReplaceAll(pattern, "/", `[\\/]`)
 	}
 	return pattern
 }

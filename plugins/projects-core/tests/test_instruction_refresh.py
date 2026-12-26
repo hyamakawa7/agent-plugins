@@ -90,13 +90,13 @@ class HookTests(unittest.TestCase):
         self.env.update(HOME=str(self.home), XDG_CACHE_HOME=self.cache, CLAUDE_PLUGIN_ROOT=str(PLUGIN),
                         INSTRUCTION_REFRESH_STATE_DIR=str(self.state))
 
-    def run_hook(self, hook, registered, **overrides):
+    def run_hook(self, hook, registered, *, timeout=None, **overrides):
         event = {
             "hook_event_name": hook, "session_id": "session",
             "transcript_path": str(self.transcript), "cwd": str(self.home), **overrides,
         }
         result = subprocess.run(["sh", "-c", registered["command"]], input=json.dumps(event), capture_output=True,
-                                encoding="utf-8", env=self.env)
+                                encoding="utf-8", env=self.env, timeout=timeout)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         return json.loads(result.stdout)["hookSpecificOutput"] if result.stdout else None
@@ -496,6 +496,15 @@ class HookTests(unittest.TestCase):
                 context = self.pre("Read", tool_input={"file_path": str(path), option: 1})["additionalContext"]
                 self.assertIn("first line\nsecond line", context)
 
+    @unittest.skipUnless(os.name == "nt", "Windows drive letters")
+    def test_read_drive_letter_case_records_once(self):
+        path = self.write(self.plugins / "guide.md", "guide")
+        self.post_read(path.drive.lower() + path.as_posix()[2:])
+        upper = path.drive.upper() + str(path)[2:]
+        self.post_read(upper)
+        state = json.loads((self.state / "session.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(state["files"]), [upper])
+
     def test_bash_counts_full_output_and_named_duplicates(self):
         original = "whole Markdown line from Bash\n" * 14
         direct = self.write(self.plugins / "direct file.md", "already changed on disk")
@@ -530,6 +539,16 @@ class HookTests(unittest.TestCase):
         }))
         self.post("Bash", {"command": "printf output"}, {"stdout": body})
         self.assertEqual(list(json.loads(state.read_text())["files"]), [str(path)])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX FIFO")
+    def test_bash_skips_symlink_to_fifo(self):
+        fifo = self.home / "fifo"
+        os.mkfifo(fifo)
+        self.plugins.mkdir(parents=True)
+        (self.plugins / "x.md").symlink_to(fifo)
+        self.post("Bash", {"command": "printf output"}, {"stdout": "x" * 200}, timeout=10)
+        state = json.loads((self.state / "session.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["files"], {})
 
     def test_bash_ignores_partial_and_truncated_output(self):
         original = ("a long Markdown line " * 4 + "\n") * 10

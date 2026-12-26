@@ -151,7 +151,8 @@ func (env environment) bashPaths(root string) []string {
 		if err == nil && entry.IsDir() && inPluginTrash(path) {
 			return filepath.SkipDir
 		}
-		if err == nil && !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
+		if err == nil && !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") &&
+			(entry.Type().IsRegular() || isFile(path)) {
 			paths = append(paths, path)
 		}
 		return nil

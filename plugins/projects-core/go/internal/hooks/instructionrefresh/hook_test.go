@@ -11,6 +11,25 @@ import (
 	"testing"
 )
 
+func TestDeliveredWindowsPaths(t *testing.T) {
+	if filepath.Separator != '\\' {
+		t.Skip("Windows paths")
+	}
+	for _, path := range []string{
+		`C:\skills\demo\SKILL.md`, `C:/skills/demo/SKILL.md`,
+		`\\server\share\demo\SKILL.md`, `\\?\C:\skills\demo\SKILL.md`,
+		`\mnt\project-files\projects-core\demo\SKILL.md`,
+	} {
+		if m := deliveredHeader.FindStringSubmatch(header(path, 1, 1, true, false)); m == nil || m[4] != path {
+			t.Errorf("header for %q: %q", path, m)
+		}
+		notice := fmt.Sprintf("会話が compact された後、前に読んだ skill「demo」の全文は差し込みません。今の作業で使うときは Skill ツールで呼び直すか、%s を Read してください。", path)
+		if m := deliveredNotice.FindStringSubmatch(notice); m == nil || m[1] != path {
+			t.Errorf("notice for %q: %q", path, m)
+		}
+	}
+}
+
 func TestUnchangedReadKeepsExistingFileOrder(t *testing.T) {
 	home := realPath(t.TempDir(), "")
 	if home == "" {

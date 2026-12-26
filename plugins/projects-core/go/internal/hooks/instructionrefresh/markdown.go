@@ -58,7 +58,13 @@ func homeDirectory() string {
 
 // shellPath accepts the drive paths used by Git Bash alongside native paths.
 func shellPath(path string) string {
-	if runtime.GOOS == "windows" && len(path) >= 2 && path[0] == '/' && (len(path) == 2 || path[2] == '/') {
+	if runtime.GOOS != "windows" || len(path) < 2 {
+		return path
+	}
+	if path[1] == ':' && 'a' <= path[0] && path[0] <= 'z' {
+		return strings.ToUpper(path[:1]) + path[1:]
+	}
+	if path[0] == '/' && (len(path) == 2 || path[2] == '/') {
 		drive := path[1]
 		if 'A' <= drive && drive <= 'Z' || 'a' <= drive && drive <= 'z' {
 			return strings.ToUpper(path[1:2]) + ":/" + strings.TrimPrefix(path[2:], "/")

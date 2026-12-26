@@ -18,6 +18,7 @@ function getGlobalNodeModules() {
       ? ["cmd.exe", "/d", "/c", "npm.cmd", "root", "-g"]
       : ["npm", "root", "-g"];
     cachedGlobalNodeModules = execFileSync(command, args, {
+      env: process.platform === "win32" ? { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" } : process.env,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
