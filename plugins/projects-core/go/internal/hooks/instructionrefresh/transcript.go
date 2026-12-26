@@ -548,7 +548,7 @@ func (env environment) readVisitor(event object, roots map[string]bool, afterBou
 			if afterBoundary {
 				continue
 			}
-			matches := recordBash(command, stdout, "", call.cwd, roots, false)
+			matches := env.recordBash(command, stdout, "", call.cwd, roots, false)
 			if len(matches) == 0 && utf8.RuneCountInString(strings.TrimRight(stdout, "\n")) >= 200 {
 				if path := env.substitutedCat(command, manifests); path != "" {
 					recordRead(path, catContent(path, stdout))

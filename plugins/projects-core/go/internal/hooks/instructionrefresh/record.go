@@ -142,7 +142,39 @@ func shellWords(command string) []string {
 	return words
 }
 
-func recordBash(command, stdout, cat, cwd string, roots map[string]bool, syncedCat bool) []string {
+func (env environment) bashPaths(root string) []string {
+	if paths, ok := env.bashFiles[root]; ok {
+		return paths
+	}
+	var paths []string
+	filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() && inPluginTrash(path) {
+			return filepath.SkipDir
+		}
+		if err == nil && !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
+			paths = append(paths, path)
+		}
+		return nil
+	})
+	env.bashFiles[root] = paths
+	return paths
+}
+
+func (env environment) bashText(path string) string {
+	if text, ok := env.bashTexts[path]; ok {
+		return text
+	}
+	var text string
+	if content, ok := readText(path); ok && utf8.RuneCountInString(content) >= 200 {
+		if trimmed := strings.TrimRight(content, "\n"); trimmed != "" {
+			text = "\n" + trimmed + "\n"
+		}
+	}
+	env.bashTexts[path] = text
+	return text
+}
+
+func (env environment) recordBash(command, stdout, cat, cwd string, roots map[string]bool, syncedCat bool) []string {
 	output := strings.TrimRight(stdout, "\n")
 	if !syncedCat && utf8.RuneCountInString(output) < 200 {
 		return nil
@@ -162,36 +194,30 @@ func recordBash(command, stdout, cat, cwd string, roots map[string]bool, syncedC
 			}
 		}
 	}
-	candidates := make(map[string]bool)
+	surrounded := "\n" + output + "\n"
+	candidates := make(map[string]string)
 	for path := range named {
-		candidates[path] = true
+		if text := env.bashText(path); text != "" && strings.Contains(surrounded, text) {
+			candidates[path] = text
+		}
 	}
 	for root := range roots {
-		filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-			if err == nil && entry.IsDir() && inPluginTrash(path) {
-				return filepath.SkipDir
-			}
-			if err == nil && !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
+		for _, path := range env.bashPaths(root) {
+			if text := env.bashText(path); text != "" && strings.Contains(surrounded, text) {
 				if path := realPath(path, ""); markdownPath(path, roots) {
-					candidates[path] = true
+					candidates[path] = text
 				}
-			}
-			return nil
-		})
-	}
-	paths := sortedKeys(candidates)
-	surrounded := "\n" + output + "\n"
-	groups := make(map[string][]string)
-	var texts []string
-	for _, path := range paths {
-		if content, ok := readText(path); ok && utf8.RuneCountInString(content) >= 200 {
-			if text := strings.TrimRight(content, "\n"); text != "" && strings.Contains(surrounded, "\n"+text+"\n") {
-				if _, exists := groups[text]; !exists {
-					texts = append(texts, text)
-				}
-				groups[text] = append(groups[text], path)
 			}
 		}
+	}
+	groups := make(map[string][]string)
+	var texts []string
+	for _, path := range sortedKeys(candidates) {
+		text := candidates[path]
+		if _, exists := groups[text]; !exists {
+			texts = append(texts, text)
+		}
+		groups[text] = append(groups[text], path)
 	}
 	var matched []string
 	for _, text := range texts {
@@ -397,7 +423,7 @@ func (env environment) recordMarkdown(event object, s *state, tool string, args,
 			return
 		}
 	}
-	for _, path := range recordBash(command, stdout, cat, cwd, roots, env.projects && env.identity(cat).account != "") {
+	for _, path := range env.recordBash(command, stdout, cat, cwd, roots, env.projects && env.identity(cat).account != "") {
 		var shown any
 		if path == cat {
 			shown = stdout

@@ -516,6 +516,21 @@ class HookTests(unittest.TestCase):
         self.assertNotIn("twin.md", context)
         self.assertIsNone(self.pre())
 
+    def test_bash_counts_symlinked_markdown_once(self):
+        body = "whole Markdown line from Bash\n" * 14
+        path = self.write(self.plugins / "sample/guide.md", body)
+        link = self.home / "alias"
+        if os.name == "nt":
+            subprocess.run(["cmd", "/d", "/c", "mklink", "/J", link, self.plugins],
+                           check=True, stdout=subprocess.DEVNULL)
+        else:
+            link.symlink_to(self.plugins, target_is_directory=True)
+        state = self.write(self.state / "session.json", json.dumps({
+            "files": {}, "before": {}, "after": {}, "skill_bases": [str(link / "sample")],
+        }))
+        self.post("Bash", {"command": "printf output"}, {"stdout": body})
+        self.assertEqual(list(json.loads(state.read_text())["files"]), [str(path)])
+
     def test_bash_ignores_partial_and_truncated_output(self):
         original = ("a long Markdown line " * 4 + "\n") * 10
         path = self.write(self.plugins / "guide.md", original)

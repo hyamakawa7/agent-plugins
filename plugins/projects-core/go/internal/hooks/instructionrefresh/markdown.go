@@ -17,6 +17,8 @@ const chunkLines = 180
 
 type environment struct {
 	stateFile  func() string
+	bashFiles  map[string][]string
+	bashTexts  map[string]string
 	projects   bool
 	pluginRoot string
 	syncedRoot string

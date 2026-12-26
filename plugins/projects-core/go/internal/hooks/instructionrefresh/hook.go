@@ -40,6 +40,8 @@ func Run(args []string, input io.Reader, output io.Writer) int {
 	home := homeDirectory()
 	env := environment{
 		stateFile:  sync.OnceValue(func() string { return statePath(event) }),
+		bashFiles:  make(map[string][]string),
+		bashTexts:  make(map[string]string),
 		projects:   os.Getenv("CLAUDE_CODE_PROJECTS_SESSION") == "1",
 		pluginRoot: realPath(filepath.Join(home, ".claude", "plugins"), ""),
 		syncedRoot: realPath(filepath.Join(home, ".claude", "plugins", "synced"), ""),
