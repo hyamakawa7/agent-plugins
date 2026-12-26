@@ -9,6 +9,21 @@ import { evaluateFiles, evaluateHtml, loadPlaywright, scoreReport } from "./chec
 
 const scriptPath = fileURLToPath(new URL("./check-reply-figure.mjs", import.meta.url));
 
+test("npm.cmd からグローバルの playwright を見つける", { skip: process.platform !== "win32" }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "figure npm-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.copyFileSync(scriptPath, path.join(dir, "check.mjs"));
+  fs.writeFileSync(path.join(dir, "npm.cmd"), "@echo %~dp0global\\node_modules\r\n");
+  const moduleDir = path.join(dir, "global", "node_modules", "playwright");
+  fs.mkdirSync(moduleDir, { recursive: true });
+  fs.writeFileSync(path.join(moduleDir, "index.js"), 'module.exports = "fixture"');
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e",
+    'import { loadPlaywright } from "./check.mjs"; console.log(loadPlaywright())'], {
+    cwd: dir, env: { ...process.env, NODE_PATH: "", PATH: dir + path.delimiter + process.env.PATH }, encoding: "utf8",
+  });
+  assert.equal(output.trim(), "fixture");
+});
+
 function makeViewport(viewport, width, overrides = {}) {
   return {
     viewport,

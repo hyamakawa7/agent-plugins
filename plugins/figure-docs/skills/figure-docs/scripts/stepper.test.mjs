@@ -1,15 +1,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { check, build, preview } from "./stepper.mjs";
 
-const here = new URL(".", import.meta.url).pathname;
+const here = fileURLToPath(new URL(".", import.meta.url));
 const example = () => {
   const spec = JSON.parse(fs.readFileSync(`${here}examples/expense-approval.json`, "utf8"));
   spec.svg = fs.readFileSync(`${here}examples/expense-approval.svg`, "utf8");
   return spec;
 };
+
+test("CLI が見本の HTML を標準出力に書く", () => {
+  const output = execFileSync(process.execPath, ["stepper.mjs", "examples/expense-approval.json"], {
+    cwd: new URL(".", import.meta.url), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.equal(output, build(example()));
+});
 
 test("見本の指定は検査を通る", () => {
   assert.deepEqual(check(example()), []);

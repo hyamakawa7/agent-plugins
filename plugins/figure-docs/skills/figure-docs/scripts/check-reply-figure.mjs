@@ -14,7 +14,10 @@ let cachedGlobalNodeModules = undefined;
 function getGlobalNodeModules() {
   if (cachedGlobalNodeModules !== undefined) return cachedGlobalNodeModules;
   try {
-    cachedGlobalNodeModules = execFileSync("npm", ["root", "-g"], {
+    const [command, ...args] = process.platform === "win32"
+      ? ["cmd.exe", "/d", "/c", "npm.cmd", "root", "-g"]
+      : ["npm", "root", "-g"];
+    cachedGlobalNodeModules = execFileSync(command, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();

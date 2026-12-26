@@ -3,6 +3,7 @@
 // 使い方: node stepper.mjs SPEC.json [--out FILE] [--preview DIR]
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const HEX_OR_RGB = /#[0-9a-fA-F]{3,8}\b|rgba?\(/;
 
@@ -113,7 +114,7 @@ export function preview(fragment, theme) {
 </style>${fragment}`;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [file, ...rest] = process.argv.slice(2);
   if (!file) {
     console.error("使い方: node stepper.mjs SPEC.json [--out FILE] [--preview DIR]");
