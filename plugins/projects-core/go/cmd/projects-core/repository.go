@@ -110,35 +110,105 @@ func (c checkout) close() {
 	}
 }
 
-func findRepo(repo string) (checkout, error) {
-	_, name, _ := strings.Cut(repo, "/")
-	roots, err := filepath.Glob(env("PROJECTS_CORE_REPO_ROOT", "/home/*"))
-	if err != nil {
-		return checkout{}, err
+type repoSearchScope struct {
+	roots    []string
+	checkCWD bool
+}
+
+func repoSearchScopeFor(goos, coreRoot string) (repoSearchScope, error) {
+	if coreRoot != "" {
+		roots, err := filepath.Glob(coreRoot)
+		return repoSearchScope{roots: roots}, err
 	}
+	if goos == "darwin" {
+		return repoSearchScope{checkCWD: true}, nil
+	}
+	roots, err := filepath.Glob("/home/*")
+	return repoSearchScope{roots: roots, checkCWD: true}, err
+}
+
+func findRepoInCWD(cwd, repo string) string {
+	if cwd == "" {
+		return ""
+	}
+	dir, err := filepath.Abs(cwd)
+	if err != nil {
+		return ""
+	}
+	for {
+		if matches(dir, repo) {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+func findLocalRepos(repo string, scope repoSearchScope, cwd string) []string {
+	if scope.checkCWD {
+		if dir := findRepoInCWD(cwd, repo); dir != "" {
+			return []string{dir}
+		}
+	}
+	_, name, _ := strings.Cut(repo, "/")
 	var found []string
-	for _, root := range roots {
+	seen := map[string]bool{}
+	for _, root := range scope.roots {
 		parents := []string{root}
 		entries, _ := os.ReadDir(root)
 		for _, e := range entries {
-			if !strings.HasPrefix(e.Name(), ".") {
-				parents = append(parents, filepath.Join(root, e.Name()))
+			if strings.HasPrefix(e.Name(), ".") {
+				continue
 			}
+			child := filepath.Join(root, e.Name())
+			if _, err := os.Stat(filepath.Join(child, ".git")); err == nil {
+				continue
+			}
+			parents = append(parents, child)
 		}
 		for _, parent := range parents {
 			entries, _ := os.ReadDir(parent)
 			for _, e := range entries {
 				if strings.EqualFold(e.Name(), name) {
 					p := filepath.Join(parent, e.Name())
-					if matches(p, repo) {
+					if !seen[p] && matches(p, repo) {
+						seen[p] = true
 						found = append(found, p)
 					}
 				}
 			}
 		}
 	}
-	if len(found) > 0 {
-		sort.Strings(found)
+	sort.Strings(found)
+	return found
+}
+
+func findRepo(repo, explicitDir, savedDir string) (checkout, error) {
+	if explicitDir != "" {
+		abs, err := filepath.Abs(explicitDir)
+		if err != nil {
+			return checkout{}, err
+		}
+		if !matches(abs, repo) {
+			return checkout{}, fmt.Errorf("%s: does not match repository %s", abs, repo)
+		}
+		return checkout{dir: abs}, nil
+	}
+	if savedDir != "" {
+		if abs, err := filepath.Abs(savedDir); err == nil && matches(abs, repo) {
+			return checkout{dir: abs}, nil
+		}
+	}
+	_, name, _ := strings.Cut(repo, "/")
+	scope, err := repoSearchScopeFor(runtime.GOOS, os.Getenv("PROJECTS_CORE_REPO_ROOT"))
+	if err != nil {
+		return checkout{}, err
+	}
+	cwd, _ := os.Getwd()
+	if found := findLocalRepos(repo, scope, cwd); len(found) > 0 {
 		return checkout{dir: found[0]}, nil
 	}
 	cache := filepath.Join(os.TempDir(), "projects-core")
@@ -172,39 +242,78 @@ func findRepo(repo string) (checkout, error) {
 	return checkout{path, lock}, nil
 }
 
-func paths(project string) []string {
-	result := []string{"AGENTS.md"}
+func pathsForSchema(project string, schemaVersion int) []string {
+	if schemaVersion < 2 {
+		result := []string{"AGENTS.md"}
+		dir := ""
+		for _, part := range strings.Split(project, "/") {
+			dir = path.Join(dir, part)
+			result = append(result, path.Join(dir, "AGENTS.md"))
+		}
+		return result
+	}
+	result := []string{"AGENTS.md", "AGENTS.claude.md"}
 	dir := ""
 	for _, part := range strings.Split(project, "/") {
 		dir = path.Join(dir, part)
-		result = append(result, path.Join(dir, "AGENTS.md"))
+		result = append(result, path.Join(dir, "AGENTS.md"), path.Join(dir, "AGENTS.claude.md"))
 	}
 	return result
 }
 
-func assemble(repo, project, sha string, read func(string) (string, error)) (string, []string, error) {
+func hasProjectInstructionsInGit(dir, project string, schemaVersion int) error {
+	if schemaVersion < 2 {
+		kind, err := git(dir, "cat-file", "-t", mainRef+":"+project+"/AGENTS.md")
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(kind) != "blob" {
+			return fmt.Errorf("%s/AGENTS.md is not a file", project)
+		}
+		return nil
+	}
+	var errs []string
+	for _, rel := range []string{project + "/AGENTS.md", project + "/AGENTS.claude.md"} {
+		kind, err := git(dir, "cat-file", "-t", mainRef+":"+rel)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", rel, err))
+			continue
+		}
+		if strings.TrimSpace(kind) == "blob" {
+			return nil
+		}
+		errs = append(errs, fmt.Sprintf("%s is not a file", rel))
+	}
+	return fmt.Errorf("%s has neither AGENTS.md nor AGENTS.claude.md (%s)", project, strings.Join(errs, "; "))
+}
+
+func assembleWithConfig(repo, project, sha string, read func(string) (string, error)) (string, []string, repoConfig, bool, error) {
+	cfg, hasCfg, err := readRepoConfig(read)
+	if err != nil {
+		return "", nil, repoConfig{}, false, err
+	}
 	var out strings.Builder
 	var sources []string
-	for _, p := range paths(project) {
+	for _, p := range pathsForSchema(project, cfg.SchemaVersion) {
 		s, err := read(p)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return "", nil, err
+			return "", nil, repoConfig{}, false, err
 		}
 		if len(s) == 0 {
 			continue
 		}
 		if !utf8.ValidString(s) {
-			return "", nil, fmt.Errorf("%s: invalid UTF-8", p)
+			return "", nil, repoConfig{}, false, fmt.Errorf("%s: invalid UTF-8", p)
 		}
 		out.WriteString(s)
 		out.WriteByte('\n')
 		sources = append(sources, p)
 	}
 	fmt.Fprintf(&out, "原文: %s@%s（%s）", repo, sha, strings.Join(sources, " + "))
-	return out.String(), sources, nil
+	return out.String(), sources, cfg, hasCfg, nil
 }
 
 func fromGit(dir, ref string) func(string) (string, error) {

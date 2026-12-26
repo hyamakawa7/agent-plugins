@@ -24,7 +24,7 @@
 - ローカルでは作業ごとにリポジトリの clone で会話を分けて進められるが、Claude Projects では project chat（コーディネーター）にリポジトリの clone が無く、逆にスレッドからはプロジェクト指示の書き換えやプロジェクト全体の調整ができない。役割を分けないと、project chat で実物を見ずに推測で答えたり1つの会話に複数の作業が混ざったりし、スレッド側もどこまで自分で決めて進めるかが定まらず確認が増える。
 - ローカルではリポジトリに置いた skill・hook がそのまま動くが、Claude Projects では plugin にまとめて claude.ai に marketplace から入れないと使えない。
 - ローカルでは共通の指示を `~/.claude/CLAUDE.md` やリポジトリの `CLAUDE.md` に1回書けば済むが、Claude Projects ではプロジェクトごとにプロジェクト指示を設定画面で貼り直すことになり、漏れや食い違いが出る。変更の履歴も残らない。
-- プロジェクト指示には上限（UTF-8 で 16,000 バイト）があり、超えているかは書き込むまで分からない。
+- プロジェクト指示には上限（16,000 文字）があり、超えているかは書き込むまで分からない。
 - 会話の途中で設定リポジトリの指示や skill を変えても、動いているコーディネーターやスレッドには変更が届かない。
 - ローカルでは compact の後に `CLAUDE.md` が読み直されるが、Claude Projects のプロジェクト指示は読み直されず、読んだ skill の中身とともに要約に置き換わり、書き方などのルールが落ちる。
 - Claude Projects では返信を終えて次の入力を待つ間に Claude Code のプロセスが終了し、次の入力で再開する。プロセスの再開をはさんだ compact では、Claude Code の不具合で Skill ツールで呼んだ skill の中身が付け直されないことがあり、ローカルよりこの不具合に当たりやすい。
@@ -33,13 +33,13 @@
 
 ![入れる前のプロジェクト指示の書き換え](images/problem-before.svg)
 
-プロジェクトごとに設定画面で直接書くかコーディネーターに頼むしかなく、①変更の履歴が残らない、②共通部分の写し漏れと食い違い、③書き込むまで気付けない 16,000 バイトの上限が起きる。
+プロジェクトごとに設定画面で直接書くかコーディネーターに頼むしかなく、①変更の履歴が残らない、②共通部分の写し漏れと食い違い、③書き込むまで気付けない 16,000 文字の上限が起きる。
 
 **入れた後のプロジェクト指示の反映**
 
 ![入れた後のプロジェクト指示の反映](images/solution-after.svg)
 
-設定リポジトリの `main` にある `AGENTS.md` を `projects-core` が毎時つないで上限を確かめ、変わったプロジェクトのコーディネーターへ書き換えを頼む。各プロジェクトのプロジェクト指示は `main` の同じ commit の内容にそろう。
+設定リポジトリの `main` にある `AGENTS.md` を `projects-core` が毎時つないで上限を確認し、変わったプロジェクトのコーディネーターへ書き換えを頼む。各プロジェクトのプロジェクト指示は `main` の同じ commit の内容にそろう。
 
 ## コーディネーターとスレッドの役割分担
 
@@ -65,7 +65,7 @@ Claude Projects で品質を保ちながら手戻りと確認を減らすため�
 
 1. `AGENTS.md`：毎時の定期実行がルート・プロジェクトグループ・プロジェクトの `AGENTS.md` を順につなぎ、変わったときだけプロジェクト指示に反映する。初期設定（skill `config-sync`）をしたプロジェクトだけで動く。
 2. `plugins/` の skill・hook・output style：設定リポジトリを claude.ai に marketplace として足すと、`main` が変わるたびに claude.ai が plugin の新しいバージョンを作り、全プロジェクトの次に始まる会話から使える。この経路は claude.ai の marketplace の仕組みであり、`projects-core` のコードは関わらない。
-3. 会話の途中の変更と compact：`projects-core` の hook が、会話の途中で変わったプロジェクト指示と呼んだ skill・読んだ Markdown の中身、compact で要約に置き換わった中身を、動いているコーディネーターとスレッドに入れ直す。初期設定をしていないプロジェクトでも動く。
+3. 会話の途中の変更と compact：`projects-core` の hook は会話中や compact の後に最新のプロジェクト指示と直前の区間で読んだ Markdown を会話に戻す。Skill ツールで呼び直せる skill は全文の代わりに呼び直しを案内する。初期設定をしていないプロジェクトでも動く。
 
 ## 入れ方
 
@@ -115,15 +115,17 @@ Claude Projects で品質を保ちながら手戻りと確認を減らすため�
 
 ![共通の仕組みと各自の設定リポジトリの境界](images/shared-vs-own-boundary.svg)
 
-公開の `projects-core` とひな形リポジトリは、反映、16,000 バイトの確認、会話への入れ直し、コーディネーターとスレッドの役割分担のひな形、およびひな形の CI の確認を受け持つ。各自の設定リポジトリは、自分の指示と自分の skill・hook・output style を受け持つ。
+公開の `projects-core` とひな形リポジトリは、反映、16,000 文字の確認、会話への入れ直し、コーディネーターとスレッドの役割分担のひな形、およびひな形の CI の確認を受け持つ。各自の設定リポジトリは、自分の指示と自分の skill・hook・output style を受け持つ。
 
 ## ルート・プロジェクトグループ・プロジェクトの指示の組み立て
 
 設定リポジトリでは、指示を次の3か所に分けて置ける。
 
-- ルートの `AGENTS.md`：全プロジェクト共通の指示
-- プロジェクトグループの `projects/<project-group>/AGENTS.md`：そのプロジェクトグループの下にある複数のプロジェクトに共通する指示
-- プロジェクトのディレクトリの `projects/<project-group>/<project>/AGENTS.md`：1つのプロジェクトだけの指示
+- ルートの `AGENTS.md`（および `schemaVersion: 2` での `AGENTS.claude.md`）：全プロジェクト共通の指示
+- プロジェクトグループの `projects/<project-group>/AGENTS.md`（および `AGENTS.claude.md`）：そのプロジェクトグループの下にある複数のプロジェクトに共通する指示
+- プロジェクトのディレクトリの `projects/<project-group>/<project>/AGENTS.md`（および `AGENTS.claude.md`）：1つのプロジェクトだけの指示
+
+設定リポジトリのルートに `projects-core.json`（`{"schemaVersion": 2}`）を置くと、各階層の `AGENTS.md` の直後に Claude Projects 専用の `AGENTS.claude.md` も連結される。`projects-core.json` が無い既存リポジトリは `schemaVersion: 1` として従来どおり `AGENTS.md` のみを連結して動作し、`projects-core reflect` がコーディネーターへ移行用の修正依頼を自動で送る（`config-migrations.json` で 7 日間重複を抑止し、`main` 側の更新で自動消去する）。今後の構成変更も `projects-core` 内の共通移行ルール一覧へ追加するだけで同じ仕組みで検出・修正依頼できる。
 
 プロジェクトグループは、複数のプロジェクトに共通する指示と設定を置くためのディレクトリで、置くかどうかは任意である。共通にする物が無ければ、`projects/<project>/` のように `projects/` の直下にプロジェクトのディレクトリを置く。
 
@@ -135,7 +137,7 @@ Claude Projects で品質を保ちながら手戻りと確認を減らすため�
 
 `projects-core reflect` は、つないだ本文の末尾に `原文: <owner>/<repo>@<短い SHA>（AGENTS.md + projects/<project-group>/AGENTS.md + projects/<project-group>/<project>/AGENTS.md）` の1行（`原文:` 行）を付ける。プロジェクトグループやプロジェクトのディレクトリに `AGENTS.md` が無ければ、そこを飛ばしてつなぐ。
 
-つないだ全文が UTF-8 で 16,000 バイトを超えたときはプロジェクト指示へ入れず、上限を超えたことをコーディネーターへ知らせる。
+つないだ全文が 16,000 文字を超えたときはプロジェクト指示へ入れず、上限を超えたことをコーディネーターへ知らせる。
 
 ファイルの名前と書式、「深い階層ほど個別」という考え方は `AGENTS.md` の標準どおりであり、この plugin が無くても Claude Code や Codex でそのまま読める。一方で、`projects/` の下のディレクトリを1つのプロジェクトに当てること、プロジェクトグループを置けること、ルート、プロジェクトグループ、プロジェクトの順に `AGENTS.md` をつないで1つのプロジェクト指示にすること、末尾に `原文:` 行を付けること、`settings.md` は `projects-core` 独自の仕様である。
 
@@ -158,6 +160,7 @@ Claude Projects で品質を保ちながら手戻りと確認を減らすため�
 | `settings.md` | 独自 | ルートの設定。全プロジェクト共通の設定があれば書く。 |
 | `.claude-plugin/marketplace.json` | 標準の形（Claude Code の plugin marketplace） | 設定リポジトリを marketplace として登録するための定義ファイル。自分の plugin の一覧を書く。 |
 | `plugins/<plugin>/` | 標準の形（Claude Code の plugin） | 自分の plugin を置くディレクトリ。中に `skills/`、`hooks/hooks.json`、`output-styles/`、`tools/` を置く。 |
+| `plugins/<plugin>/consumer-auto-mode/settings.json` | `consumer-auto-mode` 独自 | plugin [consumer-auto-mode](../consumer-auto-mode/README.md) が読む auto mode の許可規則。 |
 | `projects/` | 独自 | プロジェクトグループとプロジェクトのディレクトリを置くディレクトリ。 |
 | `projects/<project-group>/` | 独自 | プロジェクトグループ（任意）。その下にある複数のプロジェクトに共通する指示（`AGENTS.md`）と設定（`settings.md`）を置く。 |
 | `projects/<project-group>/AGENTS.md` | 標準の形 | プロジェクトグループの指示。`projects/<project-group>/` の下のすべてのプロジェクトのプロジェクト指示に入る。 |
@@ -168,7 +171,7 @@ Claude Projects で品質を保ちながら手戻りと確認を減らすため�
 | `projects/<project-group>/<project>/CLAUDE.md` | 標準の形（Claude Code の import の書き方） | 中身は `@AGENTS.md` の1行。Claude Code で開いたときにこのディレクトリの `AGENTS.md` を読ませる。 |
 | `projects/<project-group>/<project>/settings.md` | 独自 | このプロジェクトだけの設定。リポジトリ、モデル、定期実行などを書く。 |
 
-ひな形リポジトリ [`u-ichi/projects-core-config-template`](https://github.com/u-ichi/projects-core-config-template) には、コーディネーターとスレッドの役割分担を含むルートの `AGENTS.md` と `CLAUDE.md`、`projects/example/` の `AGENTS.md`・`CLAUDE.md`・`settings.md`、`.claude-plugin/marketplace.json`、および `coordinator-rules`・`thread-rules` などの skill・hook・output style を持つ見本の plugin `plugins/example/` が入っている。
+ひな形リポジトリ [`u-ichi/projects-core-config-template`](https://github.com/u-ichi/projects-core-config-template) には、コーディネーターとスレッドの役割分担を含むルートの `AGENTS.md` と `CLAUDE.md`、`projects/example/` の `AGENTS.md`・`CLAUDE.md`・`settings.md`、`.claude-plugin/marketplace.json`、および `coordinator-rules`・`thread-rules` などの skill・hook・output style を持つ plugin `plugins/thread-conduct/` が入っている。
 
 ## 仕組み
 
@@ -184,18 +187,19 @@ Claude Projects で品質を保ちながら手戻りと確認を減らすため�
 
 毎時の定期実行は、初期設定で作る Scheduled task で、毎時 Haiku のスレッドとして動く。ルート・プロジェクトグループ・プロジェクトの `AGENTS.md` が前回の反映から変わっていなければ、返事を1行書いて終わるため利用量は小さく済む。
 
-変わっていれば、`projects-core reflect` がルート・プロジェクトグループ・プロジェクトの順に `AGENTS.md` をつなぎ、末尾に `原文:` 行を付けて UTF-8 で 16,000 バイト以下かを確かめる。
+変わっていれば、`projects-core reflect` がルート・プロジェクトグループ・プロジェクトの順に `AGENTS.md` をつなぎ、末尾に `原文:` 行を付けて 16,000 文字以下かを確認する。
 
-プロジェクト指示を書き換えられるのはコーディネーターだけであるため、16,000 バイト以下のときは毎時の定期実行のスレッドがコーディネーターへ `update_project_settings` での書き換えを依頼する。依頼文はそれだけで手順が分かる書き方になっており、コーディネーター側に特別な指示は要らない。書き換えが終わると、`projects-core` の hook が `原文:` 行の SHA を記録し、次の毎時の定期実行はこの SHA と比べる。
+プロジェクト指示を書き換えられるのはコーディネーターだけであるため、16,000 文字以下のときは毎時の定期実行のスレッドがコーディネーターへ `update_project_settings` での書き換えを依頼する。依頼文はそれだけで手順が分かる書き方になっており、コーディネーター側に特別な指示は要らない。書き換えが終わると、`projects-core` の hook が `原文:` 行の SHA を記録し、次の毎時の定期実行はこの SHA と比べる。
 
-組み立てた全文が UTF-8 で 16,000 バイトを超えたときは書き換えを依頼せず、上限を超えたことをコーディネーターへ知らせる。全プロジェクトのプロジェクト指示の大きさは `projects-core instruction-size` で事前に確かめられる。
+組み立てた全文が 16,000 文字を超えたときは書き換えを依頼せず、上限を超えたことをコーディネーターへ知らせる。全プロジェクトの指示の文字数は `projects-core verify` で事前に確認できる。
 
 ### 会話への入れ直し
 
 hook `projects-core hook instruction-refresh` が、コーディネーターとスレッドの会話に入っている指示を `main` の今の中身に保つ。設定は無く、初期設定をしていないプロジェクトでも動く。
 
-- compact の後に、プロジェクト指示の全文と、Read ツールや Bash で全文を読んだ plugin の Markdown の今の中身を入れ直す。Bash のコマンド置換でパスを決めた読み取りも対象にする。
-- 会話の途中で、プロジェクト指示の末尾の `原文:` 行の SHA が変わったら今のプロジェクト指示の全文を入れる。plugin の新しいバージョンが届いたら、Skill ツールで呼んだ skill の `SKILL.md` と全文を読んだファイルのうち、新しい本文がまだ会話にないものを1回だけ入れる。
+- compact の後にプロジェクト指示の全文を戻す。別の hook がファイルを登録していない場合、Claude Projects では会話開始時の指示と `current.md` の `原文:` が同じリポジトリを指していれば `current.md` を使う。`init --remove` で設定を解除した後やリポジトリが一致しないときは会話に記録した指示を使う。
+- `Read` や Bash で全文を読んだ plugin の Markdown は現在のバージョンから戻す。`~/.claude/plugins/.trash/` は対象外とする。`Skill` で呼び直せる skill は1行で呼び直しを案内する。2回目以降の compact では直前の区間で読まなかった Markdown の全文を省き、使うときに `Read` で読み直せるようパスをまとめて知らせる。
+- 会話の途中で、プロジェクト指示の末尾の `原文:` 行の SHA が変わり本文も変わっていたら今のプロジェクト指示の全文を入れる（SHA だけの更新では入れない）。plugin の新しいバージョンが届いたら、`Skill` ツールで呼び直せる skill（frontmatter だけの変更を除く）には更新を知らせる1行を出し、それ以外の全文を読んだファイルには新しい本文を1回だけ入れる。
 - プロセスの再開をはさんだ compact の後に Claude Code の不具合で付け直されない skill について、Skill ツールでの呼び直しを求める。
 
 どの tool の呼び出しも止めず、hook の出力の `additionalContext`（Claude Code が会話に足す文）で中身を足すだけである。動きの詳細、測定と観測の結果は [スレッドへの入れ直しの hook](docs/instruction-refresh.md) にある。
@@ -204,12 +208,14 @@ hook `projects-core hook instruction-refresh` が、コーディネーターと�
 
 plugin `projects-core` は、反映と入れ直しに使う Go のコマンド `projects-core`、初期設定や反映の手順をまとめた skill `config-sync` で構成する。
 
-`projects-core` コマンドが持つのは、次の4つのサブコマンドと2つの hook の処理である。
+`projects-core` コマンドが持つのは、次の6つのサブコマンドと2つの hook の処理である。
 
-- `init`：プロジェクトと設定リポジトリのディレクトリの対応を初期設定・解除する。
-- `reflect`：ルート・プロジェクトグループ・プロジェクトの順に `AGENTS.md` をつなぎ、`原文:` 行を付けて UTF-8 で 16,000 バイト以下かを確かめる。
-- `instruction-size`：全プロジェクトのプロジェクト指示の大きさを事前に確かめる。
-- `instructions-unchanged`：前回反映した SHA からルート・プロジェクトグループ・プロジェクトの `AGENTS.md` が変わっていないかを確かめる。毎時の定期実行で変わっていないときに早く終えるために使う。
+- `init`：プロジェクトと設定リポジトリのディレクトリの対応を初期設定・解除する（`--reflect` を付けると初期設定に続けて `reflect` も実行する）。
+- `reflect`：ルート・プロジェクトグループ・プロジェクトの順に `AGENTS.md` をつなぎ、`原文:` 行を付けて 16,000 文字以下かを確認する。
+- `instruction-size`：全プロジェクトの指示の文字数を事前に確認する。
+- `check-config`：設定リポジトリの `projects-core.json` と移行ルール一覧を照合し、移行が必要な項目と手順を表示する。
+- `verify`：`instruction-size` と `check-config --strict` をまとめて実行し、全プロジェクトの文字数上限と設定構成を一度に確認する。
+- `instructions-unchanged`：設定中の指示と指定した ref（デフォルトは `origin/main`）から組み立てた指示、および未送信の設定移行依頼の有無を比較する。`変わりなし`、`変わった`、`未設定` のいずれかを1行で出力する。比較できないときは `失敗:` で始まる1行に理由を出す。
 - `hook config-sync`：`update_project_settings` の後に `原文:` 行の SHA を記録する。
 - `hook instruction-refresh`：会話への入れ直しを行う。
 
@@ -217,7 +223,7 @@ plugin `projects-core` は、反映と入れ直しに使う Go のコマンド `
 
 ## 制約
 
-- プロジェクト指示の上限は UTF-8 で 16,000 バイトである。これは Claude Projects 側の上限であり、超えたときは反映を依頼せずコーディネーターへ知らせる。`AGENTS.md` を変えたら `projects-core instruction-size` で全プロジェクトの大きさを確かめておくとよい。
+- Claude Projects の設定画面はプロジェクト指示の上限を 16,000 文字と表示する。`projects-core` は UTF-16 のコード単位で文字数を数える。16,000 文字を超えたときは反映を依頼せずコーディネーターへ知らせる。`AGENTS.md` を変えたら `projects-core verify` で全プロジェクトの指示の文字数を確認しておくとよい。
 - 設定の画面や会話で直接変えたプロジェクト指示は、次の反映で設定リポジトリの内容に上書きされる。残したい変更は設定リポジトリに書く。
 - ひな形リポジトリ [`u-ichi/projects-core-config-template`](https://github.com/u-ichi/projects-core-config-template) を後から直しても、「Use this template」で作った設定リポジトリには反映されない。
 
@@ -228,4 +234,4 @@ go -C plugins/projects-core/go test ./...
 python3 -m unittest discover -s plugins/projects-core/tests
 ```
 
-2つ目のコマンドは、hook を `hooks/hooks.json` の登録どおりに起動して動きを確かめる開発用のテストである（`python3` が要るのはこのテストだけ）。
+2つ目のコマンドは、hook を `hooks/hooks.json` の登録どおりに起動して動きを確認する開発用のテストである（`python3` が要るのはこのテストだけ）。

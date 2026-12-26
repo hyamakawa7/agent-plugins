@@ -21,7 +21,7 @@ func env(key, fallback string) string {
 	return fallback
 }
 
-const usage = "usage: projects-core {init --repo <owner>/<name> --project <directory> [--current <file>] | init --remove | reflect | instructions-unchanged [ref] | instruction-size [--repo <owner>/<name>] | hook config-sync | hook instruction-refresh [1|2]}"
+const usage = "usage: projects-core {init --repo <owner>/<name> --project <directory> [--repo-dir <dir>] [--current <file>] [--reflect] | init --remove | reflect [--repo-dir <dir>] | instructions-unchanged [--repo-dir <dir>] [ref] | instruction-size [--repo <owner>/<name>] [--repo-dir <dir>] | check-config [--repo <owner>/<name>] [--repo-dir <dir>] [--ref <ref>] [--json] [--strict] | verify [--repo <owner>/<name>] [--repo-dir <dir>] | hook config-sync | hook instruction-refresh [1|2]}"
 
 func invalid() (int, error) { return 2, errors.New(usage) }
 func main() {
@@ -39,23 +39,37 @@ func run(args []string) (int, error) {
 	cmd := args[0]
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var repo, project, currentPath string
-	var remove bool
+	var repo, project, currentPath, repoDir, ref string
+	var remove, reflectAfterInit, jsonOut, strict bool
+	nonEmptyPath := func(dst *string) func(string) error {
+		return func(path string) error {
+			if path == "" {
+				return errors.New("empty path")
+			}
+			*dst = path
+			return nil
+		}
+	}
 	switch cmd {
 	case "init":
 		fs.StringVar(&project, "project", "", "")
 		fs.BoolVar(&remove, "remove", false, "")
-		fs.Func("current", "", func(path string) error {
-			if path == "" {
-				return errors.New("empty path")
-			}
-			currentPath = path
-			return nil
-		})
-		fallthrough
-	case "instruction-size":
+		fs.BoolVar(&reflectAfterInit, "reflect", false, "")
+		fs.Func("current", "", nonEmptyPath(&currentPath))
+		fs.Func("repo-dir", "", nonEmptyPath(&repoDir))
 		fs.StringVar(&repo, "repo", "", "")
-	case "hook", "reflect", "instructions-unchanged":
+	case "instruction-size", "verify":
+		fs.StringVar(&repo, "repo", "", "")
+		fs.Func("repo-dir", "", nonEmptyPath(&repoDir))
+	case "check-config":
+		fs.StringVar(&repo, "repo", "", "")
+		fs.Func("repo-dir", "", nonEmptyPath(&repoDir))
+		fs.StringVar(&ref, "ref", "", "")
+		fs.BoolVar(&jsonOut, "json", false, "")
+		fs.BoolVar(&strict, "strict", false, "")
+	case "reflect", "instructions-unchanged":
+		fs.Func("repo-dir", "", nonEmptyPath(&repoDir))
+	case "hook":
 	default:
 		return invalid()
 	}
@@ -91,14 +105,24 @@ func run(args []string) (int, error) {
 		return invalid()
 	}
 	if cmd == "instruction-size" {
-		return worktree(repo)
+		return worktree(repo, repoDir)
+	}
+	if cmd == "verify" {
+		return runVerify(repo, repoDir)
+	}
+	if cmd == "check-config" {
+		return runCheckConfig(repo, repoDir, ref, jsonOut, strict)
 	}
 	dir, err := filepath.Abs(env("PROJECTS_CORE_DIR", "/mnt/project-files/projects-core"))
 	if err != nil {
+		if cmd == "instructions-unchanged" {
+			return failure(cmd, err)
+		}
 		return 1, err
 	}
 	s := state{dir: dir}
 	var current []byte
+	var savedRepoDir string
 	if cmd == "init" && !remove {
 		if currentPath != "" {
 			current, err = os.ReadFile(currentPath)
@@ -112,21 +136,26 @@ func run(args []string) (int, error) {
 				return 1, fmt.Errorf("%s: invalid UTF-8", currentPath)
 			}
 		}
-		c, e := findRepo(repo)
+		c, e := findRepo(repo, repoDir, "")
 		if e != nil {
 			return 1, e
+		}
+		if repoDir != "" {
+			savedRepoDir = c.dir
 		}
 		if e = fetchMain(c.dir); e != nil {
 			c.close()
 			return 1, e
 		}
-		kind, e := git(c.dir, "cat-file", "-t", mainRef+":"+project+"/AGENTS.md")
+		cfg, _, cfgErr := readRepoConfig(fromGit(c.dir, mainRef))
+		if cfgErr != nil {
+			c.close()
+			return 1, cfgErr
+		}
+		e = hasProjectInstructionsInGit(c.dir, project, cfg.SchemaVersion)
 		c.close()
 		if e != nil {
 			return 1, e
-		}
-		if strings.TrimSpace(kind) != "blob" {
-			return 1, fmt.Errorf("%s/AGENTS.md is not a file", project)
 		}
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			return 1, err
@@ -134,9 +163,7 @@ func run(args []string) (int, error) {
 	}
 	lock, err := lockDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		if cmd == "reflect" {
-			fmt.Println("反映 未設定")
-		}
+		printUnconfigured(cmd)
 		return 0, nil
 	}
 	if err != nil {
@@ -149,8 +176,10 @@ func run(args []string) (int, error) {
 			return 1, err
 		}
 		if remove {
-			if err = os.Remove(filepath.Join(dir, "repo")); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return 1, err
+			for _, name := range []string{"repo", "repo-dir"} {
+				if err = os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return 1, err
+				}
 			}
 			previous := filepath.Join(dir, "previous.md")
 			info, err := os.Stat(previous)
@@ -158,7 +187,7 @@ func run(args []string) (int, error) {
 				return 1, err
 			}
 			if err == nil && info.Mode().IsRegular() {
-				fmt.Printf("前の版: %s\n", previous)
+				fmt.Printf("直前の指示: %s\n", previous)
 			}
 			beforeInit := filepath.Join(dir, "before-init.md")
 			info, err = os.Stat(beforeInit)
@@ -175,7 +204,7 @@ func run(args []string) (int, error) {
 				return 1, err
 			}
 		}
-		for _, name := range []string{"requested", "applied-sha"} {
+		for _, name := range []string{"requested", "applied-sha", migrationNoticeFile} {
 			if err = os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return 1, err
 			}
@@ -191,10 +220,20 @@ func run(args []string) (int, error) {
 		if err = s.write("repo", repo+"\n"); err != nil {
 			return 1, err
 		}
+		if savedRepoDir != "" {
+			err = s.write("repo-dir", savedRepoDir+"\n")
+		} else if err = os.Remove(filepath.Join(dir, "repo-dir")); errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		if err != nil {
+			return 1, err
+		}
 		if err = s.write("project-dir", project+"\n"); err != nil {
 			return 1, err
 		}
-		return 0, nil
+		if !reflectAfterInit {
+			return 0, nil
+		}
 	}
 	r, err := s.optional("repo")
 	if err != nil {
@@ -205,17 +244,21 @@ func run(args []string) (int, error) {
 		return failure(cmd, err)
 	}
 	if r == "" || p == "" {
-		if cmd == "reflect" {
-			fmt.Println("反映 未設定")
-		}
+		printUnconfigured(cmd)
 		return 0, nil
 	}
 	s.repo, s.project = strings.TrimSpace(r), strings.TrimSpace(p)
 	if !validRepo(s.repo) || !validProject(s.project) {
 		return failure(cmd, errors.New("invalid repo or project-dir"))
 	}
+	storedRepoDir, err := s.optional("repo-dir")
+	if err != nil {
+		return failure(cmd, err)
+	}
+	s.repoDir = repoDir
+	s.savedRepoDir = strings.TrimSpace(storedRepoDir)
 	switch cmd {
-	case "reflect":
+	case "init", "reflect":
 		msg, e := s.reflect()
 		if e != nil {
 			return failure(cmd, e)
@@ -226,8 +269,14 @@ func run(args []string) (int, error) {
 		if len(args) == 1 {
 			ref = args[0]
 		}
-		if s.unchanged(ref) {
+		unchanged, err := s.unchanged(ref)
+		if err != nil {
+			return failure(cmd, err)
+		}
+		if unchanged {
 			fmt.Println("変わりなし")
+		} else {
+			fmt.Println("変わった")
 		}
 	case "hook":
 		return configsync.Run(dir, s.write), nil
@@ -235,12 +284,19 @@ func run(args []string) (int, error) {
 	return 0, nil
 }
 
-func failure(cmd string, err error) (int, error) {
+func printUnconfigured(cmd string) {
 	switch cmd {
 	case "reflect":
-		fmt.Printf("失敗: projects-core reflect が止まった（%s）\n", strings.Join(strings.Fields(err.Error()), " "))
-		return 0, nil
+		fmt.Println("反映 未設定")
 	case "instructions-unchanged":
+		fmt.Println("未設定")
+	}
+}
+
+func failure(cmd string, err error) (int, error) {
+	switch cmd {
+	case "reflect", "instructions-unchanged":
+		fmt.Printf("失敗: projects-core %s が止まった（%s）\n", cmd, strings.Join(strings.Fields(err.Error()), " "))
 		return 0, nil
 	}
 	return 1, err

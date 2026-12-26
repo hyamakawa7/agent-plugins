@@ -1,0 +1,146 @@
+#!/bin/sh
+set -eu
+name=consumer-auto-mode
+godir=$(cd "$(dirname "$0")/../go" && pwd) || exit 0
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi
+}
+
+source_hash() {
+  (cd "$godir" && LC_ALL=C find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+    printf '%s\n' "$f"
+    cat "$f"
+  done) | sha256 | cut -c1-12
+}
+
+if [ "${1:-}" = --source-hash ]; then
+  source_hash
+  exit
+fi
+
+has_settings() {
+  if [ -n "${CONSUMER_AUTO_MODE_FILE:-}" ]; then
+    [ -f "$CONSUMER_AUTO_MODE_FILE" ] && [ -r "$CONSUMER_AUTO_MODE_FILE" ]
+    return
+  fi
+  config=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+  [ -d "$config/plugins/synced" ] || { [ -f "$config/settings.json" ] && [ -r "$config/settings.json" ]; }
+}
+
+deny_judge_pre_tool_use() {
+  [ "${2:-}" = pre-tool-use ] || return 0
+  input=$(cat) || return 0
+  case "$input" in
+    *consumer-auto-mode:rejudge-denial*) ;;
+    *) return 0 ;;
+  esac
+  kind=
+  if command -v jq >/dev/null 2>&1; then
+    kind=$(printf '%s' "$input" | jq -r '
+      if .tool_name == "Read" and .agent_type == "consumer-auto-mode:rejudge-denial" then "read"
+      elif .tool_name == "Agent" and (.tool_input | type == "object") and .tool_input.subagent_type == "consumer-auto-mode:rejudge-denial" then "agent"
+      else "" end
+    ' 2>/dev/null) || kind=
+  elif command -v python3 >/dev/null 2>&1; then
+    kind=$(printf '%s' "$input" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+if isinstance(d, dict):
+    t = d.get("tool_name")
+    if t == "Read" and d.get("agent_type") == "consumer-auto-mode:rejudge-denial":
+        print("read")
+    elif t == "Agent" and isinstance(d.get("tool_input"), dict) and d["tool_input"].get("subagent_type") == "consumer-auto-mode:rejudge-denial":
+        print("agent")
+' 2>/dev/null) || kind=
+  elif command -v node >/dev/null 2>&1; then
+    kind=$(printf '%s' "$input" | node -e '
+const fs = require("fs");
+try {
+  const d = JSON.parse(fs.readFileSync(0, "utf8"));
+  if (d && d.tool_name === "Read" && d.agent_type === "consumer-auto-mode:rejudge-denial") console.log("read");
+  else if (d && d.tool_name === "Agent" && d.tool_input && d.tool_input.subagent_type === "consumer-auto-mode:rejudge-denial") console.log("agent");
+} catch {}
+' 2>/dev/null) || kind=
+  fi
+  case "$kind" in
+    read)
+      printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"consumer-auto-mode: rejudge-denial may only Read its assigned trusted payload file."}}' ;;
+    agent)
+      printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"consumer-auto-mode: no pending auto mode denial to re-evaluate."}}' ;;
+  esac
+}
+
+if [ -z "${HOME:-}" ]; then
+  deny_judge_pre_tool_use "$@"
+  exit 0
+fi
+state="${XDG_STATE_HOME:-$HOME/.local/state}/$name"
+case "${2:-}" in
+  permission-denied)
+    [ "${CLAUDE_CODE_REMOTE:-}" = true ] || [ "${CONSUMER_AUTO_MODE_ALWAYS:-}" = 1 ] || exit 0
+    has_settings || exit 0 ;;
+  pre-tool-use)
+    if [ ! -d "$state/approvals" ] && [ ! -d "$state/pending" ]; then
+      deny_judge_pre_tool_use "$@"
+      exit 0
+    fi ;;
+  post-tool-use)
+    [ -d "$state/approvals" ] || exit 0 ;;
+  subagent-start|subagent-stop)
+    [ -d "$state/pending" ] || exit 0 ;;
+  *) exit 0 ;;
+esac
+exec 2>/dev/null
+hash=$(source_hash) || exit 0
+[ "${#hash}" = 12 ] || exit 0
+case $(uname -s) in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) exit 0 ;;
+esac
+case $(uname -m) in
+  x86_64|amd64) arch=amd64 ;;
+  arm64|aarch64) arch=arm64 ;;
+  *) exit 0 ;;
+esac
+asset="$name-$os-$arch"
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/$name/$hash"
+bin="$dir/$asset"
+
+install_binary() {
+  tmp=$(mktemp -d "$dir/.dl.XXXXXX") || return 1
+  trap 'rm -rf "$tmp"' EXIT
+  url="https://github.com/u-ichi/agent-plugins/releases/download/$name-$hash"
+  if ! (cd "$tmp" &&
+    curl -fsSL --max-time 6 "$url/$asset" -o "$asset" &&
+    curl -fsSL --max-time 6 "$url/SHA256SUMS" -o SHA256SUMS &&
+    digest=$(sha256 <"$asset") &&
+    grep -Fxq "${digest%% *}  $asset" SHA256SUMS); then
+    CGO_ENABLED=0 go -C "$godir" build -o "$tmp/$asset" "./cmd/$name" || return 1
+  fi
+  chmod 755 "$tmp/$asset" && mv -f "$tmp/$asset" "$bin"
+}
+
+if [ ! -x "$bin" ]; then
+  if [ "$2" != permission-denied ]; then
+    deny_judge_pre_tool_use "$@"
+    exit 0
+  fi
+  mkdir -p "$dir" || exit 0
+  # Keep the lock for an hour on failure, including interrupted installs.
+  lock="$bin.install"
+  if [ -d "$lock" ]; then
+    find "$lock" -maxdepth 0 -mmin +59 -exec rmdir {} \; || exit 0
+  fi
+  mkdir "$lock" || exit 0
+  if [ ! -x "$bin" ] && ! install_binary >/dev/null; then
+    touch "$lock" || :
+    exit 0
+  fi
+  rmdir "$lock" || :
+fi
+"$bin" "$@" || exit 0

@@ -17,9 +17,9 @@
 
 ## 対象の範囲
 
-- **対象にする出力先**：図を表示できる出力先で、図を先に考えて出すときに使う。対象は、返信の中に SVG や HTML を描くツールがある返信、Mermaid を表示できる返信、HTML・Markdown（Mermaid）・Word・PDF の文書、Artifact。
+- **対象にする出力先**：図を表示できる出力先で、図を先に考えて出すときに使う。対象は、返信の中に SVG や HTML を描くツールがある返信、Mermaid を表示できる返信、HTML・Markdown（Mermaid）・Word・PDF の文書、Artifact。図や絵を求められたときも上の出力先で表示される図で描く。コードブロックの内外を問わず、文字・矢印・罫線などの記号を並べて描く図は返信でも文書でも使わない。
 - **対象外の出力先**：次の出力先は対象外とする。
-  - 図を表示できないチャットなど、図を表示できない出力先。
+  - 図を表示できないチャットなど、図を表示できない出力先。図や絵を求められたときも図のコードや文字・矢印・罫線などの記号を並べて描く図を書かず、文章で書く。
   - PR の説明、issue、そのコメント。図を表示できるかに関係なく、この skill の対象外とする。
 - **この skill が決めないこと**：文書を作るか、文書の形式、置き場所は、それぞれの出力先のルールや依頼、ほかの skill が決める。PR と issue に図を描くかと、図をどこに置くかもこの skill では決めず、それぞれのリポジトリやほかの skill が決める。この skill は図を先に考えて描くことだけを扱う。
 
@@ -40,8 +40,8 @@ flowchart LR
 描き方は、次の順で最初に当てはまるものを選ぶ。
 
 1. Artifact 側にその形の描き方があればそれを使う（Artifact のツールが作れる種類や、`artifact-design`、`artifact-diagramming`、`dataviz` などの skill）。
-2. Artifact、HTML、Word、PDF と、返信の中に SVG を描くツールがあるチャットの返信では、見本をもとに SVG で描く（配置と色を読みやすさに合わせて決められるため）。位置の計算が必要な図（Sankey、Treemap など）と地図は、d3 などで計算した結果や簡略化した境界データを SVG として埋め込む。
-3. SVG を描くツールが無く Mermaid を表示できるチャットの返信と、Mermaid を表示できる Markdown の文書では、表示できる種類の Mermaid で描く。
+2. Artifact、HTML、Word、PDF と、返信の中に SVG や HTML を描くツールがあるチャットの返信では、見本をもとに SVG（または HTML と SVG）で描く（配置と色を読みやすさに合わせて決められるため）。位置の計算が必要な図（Sankey、Treemap など）と地図は、d3 などで計算した結果や簡略化した境界データを SVG として埋め込む。
+3. SVG や HTML を描くツールが無く Mermaid を表示できるチャットの返信と、Mermaid を表示できる Markdown の文書では、表示できる種類の Mermaid で描く。
 
 日本語は図やグラフの中も含めてゴシック体にし、HTML では Google Fonts の Noto Sans JP を読み込む。図の中の文字は、何を指すか分かる要素名、何の値か分かる値、数語の注記にとどめ、文章は図の下の要点1行か、折りたたんだ詳細に置く。
 
@@ -97,18 +97,20 @@ flowchart LR
 
 ## 使われる場面
 
-`SKILL.md` の `description` には、図を表示できる返信と文書で図を先に考えて描くことと、図を表示できる返信で仕組み、原因、調査の結果、案の比較、変更の前後、試した結果と次の案、3つ以上のサービス・ファイル・ツールや人の関係を説明するときは、調べ終えて返信を書き始める直前に必ずこの skill を呼ぶこと（このセッションでまだ呼んでいなければ。compact の後も同じ）を記している。図を表示できる返信では書く前に図を描いて構造を確かめ、返信の中に SVG を描くツールがあれば SVG、無ければ Mermaid で描く（`SKILL.md` の「説明の返信」）。図を表示できないチャットなどの出力先と、PR の説明・issue・そのコメントは対象外とする。これに該当する依頼を受けたとき、エージェントがこの skill を読み込む。
+`SKILL.md` の `description` には、図を表示できる返信と文書で図を先に考えて描くことと、仕組み、原因、調査の結果、案の比較、変更の前後、判断の依頼などを説明するときに書き始める前にこの skill を読むことを記している。図を表示できる返信では書く前に図を描いて構造を確かめ、返信の中に SVG や HTML を描くツールがあれば SVG・HTML、無ければ Mermaid で描く（`SKILL.md` の「説明の返信」）。図を表示できないチャットなどの出力先と、PR の説明・issue・そのコメントは対象外とする。これに該当する依頼を受けたとき、エージェントがこの skill を読み込む。
 
 ## ファイル構成
 
 ```
-plugin.json                                  Agent Plugins の manifest
-.claude-plugin/plugin.json                   Claude Code の manifest
-skills/figure-docs/SKILL.md                  skill の本文（対象の範囲、選び方、分類、描き方のルール）
-skills/figure-docs/references/business.html  事業の図の見本
-skills/figure-docs/references/dev.html       開発の図の見本
-LICENSES/FT-Visual-Vocabulary.txt            FT Visual Vocabulary の著作権表示
-images/                                      この README で使う画像
+plugin.json                                        Agent Plugins の manifest
+.claude-plugin/plugin.json                         Claude Code の manifest
+skills/figure-docs/SKILL.md                        skill の本文（対象の範囲、選び方、分類、描き方のルール）
+skills/figure-docs/references/business.html        事業の図の見本
+skills/figure-docs/references/dev.html             開発の図の見本
+skills/figure-docs/scripts/stepper.mjs             論点を切り替える返信内 HTML 図の生成スクリプト
+skills/figure-docs/scripts/check-reply-figure.mjs  対話コンソールの返信内インライン HTML 図の3幅評価スクリプト
+LICENSES/FT-Visual-Vocabulary.txt                  FT Visual Vocabulary の著作権表示
+images/                                            この README で使う画像
 ```
 
 インストール手順はリポジトリの [README](../../README.md#入れ方) を参照。

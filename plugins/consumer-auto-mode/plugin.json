@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "consumer-auto-mode",
+  "description": "Claude の consumer プラン（Free・Pro・Max・Ultra）のクラウドセッションでは autoMode の規則が auto mode の classifier に効かない（効かせられるのは Team・Enterprise の server-managed settings だけ）。この plugin は設定リポジトリで管理した autoMode の規則で、classifier が拒否した操作を判定し直し、許可した再試行を1回だけ通す。",
+  "author": {
+    "name": "u-ichi"
+  },
+  "homepage": "https://github.com/u-ichi/agent-plugins",
+  "repository": "https://github.com/u-ichi/agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "auto-mode",
+    "permissions"
+  ]
+}

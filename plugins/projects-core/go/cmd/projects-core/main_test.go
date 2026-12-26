@@ -64,11 +64,13 @@ const leaf = "projects/g/p"
 
 func setup(t *testing.T) fixture {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the Git fixture requires an executable POSIX shell wrapper")
-	}
 	r := t.TempDir()
 	f := fixture{t: t, root: r, bare: r + "/origin.git", seed: r + "/seed", state: r + "/state", clone: r + "/homes/b/claude-projects-config", bin: r + "/cli"}
+	if runtime.GOOS == "windows" {
+		f.bin += ".exe"
+		t.Setenv("TMP", r)
+		t.Setenv("TEMP", r)
+	}
 	cmd := exec.Command("go", "build", "-o", f.bin, ".")
 	if b, e := cmd.CombinedOutput(); e != nil {
 		t.Fatalf("%v: %s", e, b)
@@ -87,17 +89,26 @@ func setup(t *testing.T) fixture {
 	t.Setenv("REAL_GIT", real)
 	t.Setenv("BARE", f.bare)
 	wrapper := r + "/bin/git"
-	put(t, wrapper, `#!/bin/sh
+	if runtime.GOOS == "windows" {
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, wrapper+".exe", read(t, exe))
+	} else {
+		put(t, wrapper, `#!/bin/sh
 case "$1" in
  fetch|clone) exec "$REAL_GIT" -c "url.file://$BARE.insteadOf=https://github.com/u-ichi/claude-projects-config.git" -c "url.file://$BARE.insteadOf=git@github.com:U-ICHI/Claude-Projects-Config" -c "url.file://$BARE.insteadOf=ssh://git@GitHub.com/U-Ichi/CLAUDE-PROJECTS-CONFIG.git" -c "url.file://$BARE.insteadOf=https://github.com/U-ICHI/CLAUDE-PROJECTS-CONFIG" "$@" ;;
  *) exec "$REAL_GIT" "$@" ;;
 esac
 `)
-	if err := os.Chmod(wrapper, 0700); err != nil {
-		t.Fatal(err)
+		if err := os.Chmod(wrapper, 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	t.Setenv("PATH", filepath.Dir(wrapper)+":"+os.Getenv("PATH"))
+	t.Setenv("PATH", filepath.Dir(wrapper)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	mustGit(t, "", "init", "-q", "--bare", "-b", "main", f.bare)
+	put(t, f.seed+"/projects-core.json", "{\n  \"schemaVersion\": 2\n}\n")
 	put(t, f.seed+"/AGENTS.md", "全体\n")
 	put(t, f.seed+"/projects/g/AGENTS.md", "group")
 	put(t, f.seed+"/"+leaf+"/AGENTS.md", "個別\n")
@@ -130,6 +141,24 @@ func (f fixture) cli(code int, input string, args ...string) string {
 	return string(out)
 }
 
+func TestInitReflectFetchFailure(t *testing.T) {
+	f := setup(t)
+	if runtime.GOOS == "windows" {
+		t.Setenv("FAIL_FETCH_AFTER_INIT", "1")
+	} else {
+		wrapper := f.root + "/bin/git"
+		put(t, wrapper, strings.Replace(read(t, wrapper), `case "$1" in`, `if [ "$1" = fetch ] && [ -f "$PROJECTS_CORE_DIR/project-dir" ]; then
+    exit 1
+fi
+case "$1" in`, 1))
+	}
+	f.cli(1, "", "init", "--reflect", "--repo", repoName, "--project", leaf)
+	equal(t, read(t, f.state+"/project-dir"), leaf+"\n")
+	if out := f.cli(0, "", "reflect"); !strings.HasPrefix(out, "失敗:") {
+		t.Fatal(out)
+	}
+}
+
 func (f fixture) init(project string) {
 	f.t.Helper()
 	f.cli(0, "", "init", "--repo", repoName, "--project", project)
@@ -142,7 +171,7 @@ func (f fixture) expect(project, body, src string) string {
 	want := body + "原文: " + repoName + "@" + sha + "（" + src + "）"
 	out := f.cli(0, "", "reflect")
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[1], "main が "+sha+" に進み") || !strings.Contains(lines[1], f.state+"/next.md") {
+	if len(lines) != 2 || !strings.HasPrefix(lines[1], "main が "+sha+" に進み") || !strings.Contains(lines[1], filepath.Join(f.state, "next.md")) {
 		f.t.Fatal(out)
 	}
 	equal(f.t, read(f.t, f.state+"/next.md"), want)
@@ -156,6 +185,7 @@ func TestReflect(t *testing.T) {
 	sha := mustGit(t, f.bare, "rev-parse", "--short=7", "main")
 	old := strings.Replace(next, "AGENTS.md + projects/g/AGENTS.md + projects/g/p/AGENTS.md", "common.md + projects/p.md", 1)
 	put(t, f.state+"/current.md", old)
+	equal(t, f.cli(0, "", "instructions-unchanged"), "変わった\n")
 	os.Remove(f.state + "/requested") // reflect just requested this sha
 	if !strings.Contains(f.cli(0, "", "reflect"), "update_project_settings") {
 		t.Fatal("old source list suppressed replacement")
@@ -164,13 +194,22 @@ func TestReflect(t *testing.T) {
 	equal(t, f.cli(0, "", "reflect"), "反映 変わりなし "+sha+"\n")
 	equal(t, read(t, f.state+"/applied-sha"), sha)
 	equal(t, f.cli(0, "", "instructions-unchanged"), "変わりなし\n")
-	equal(t, f.cli(0, "", "instructions-unchanged", "missing"), "")
+	f.expectMissingRefFailure()
 	if err := os.Remove(f.seed + "/projects/g/AGENTS.md"); err != nil {
 		t.Fatal(err)
 	}
 	f.commit("remove group")
 	f.expect(leaf, "全体\n\n個別\n\n", "AGENTS.md + projects/g/p/AGENTS.md")
 	f.expect("projects/p", "全体\n\ndirect\n", "AGENTS.md + projects/p/AGENTS.md")
+}
+
+func (f fixture) expectMissingRefFailure() {
+	f.t.Helper()
+	out := f.cli(0, "", "instructions-unchanged", "missing")
+	prefix := "失敗: projects-core instructions-unchanged が止まった（missing: "
+	if !strings.HasPrefix(out, prefix) || !strings.HasSuffix(out, "）\n") || strings.Count(out, "\n") != 1 {
+		f.t.Fatalf("unexpected failure message: %q", out)
+	}
 }
 
 func TestUnconfiguredAndInit(t *testing.T) {
@@ -180,11 +219,15 @@ func TestUnconfiguredAndInit(t *testing.T) {
 			put(t, f.state+"/"+partial, "unused")
 		}
 		equal(t, f.cli(0, "", "reflect"), "反映 未設定\n")
+		equal(t, f.cli(0, "", "instructions-unchanged"), "未設定\n")
 		if partial == "" {
 			absent(t, f.state)
 		} else {
 			files, err := os.ReadDir(f.state)
-			if err != nil || len(files) != 1 {
+			if runtime.GOOS == "windows" && len(files) > 0 && files[0].Name() == ".projects-core.lock" {
+				files = files[1:]
+			}
+			if err != nil || len(files) != 1 || files[0].Name() != partial {
 				t.Fatal(files, err)
 			}
 			os.Remove(f.state + "/" + partial)
@@ -195,29 +238,31 @@ func TestUnconfiguredAndInit(t *testing.T) {
 	absent(t, f.state+"/repo")
 	absent(t, f.state+"/project-dir")
 	f.init(leaf)
+	equal(t, f.cli(0, "", "instructions-unchanged"), "変わった\n")
+	f.expectMissingRefFailure()
 	put(t, f.state+"/current.md", "keep")
-	equal(t, f.cli(0, "", "init", "--remove"), "切り替え前: "+f.state+"/before-init.md\n")
+	equal(t, f.cli(0, "", "init", "--remove"), "切り替え前: "+filepath.Join(f.state, "before-init.md")+"\n")
 	absent(t, f.state+"/repo")
 	absent(t, f.state+"/project-dir")
 	equal(t, read(t, f.state+"/current.md"), "keep")
 
 	f.init(leaf)
-	previous := f.state + "/previous.md"
+	previous := filepath.Join(f.state, "previous.md")
 	put(t, previous, "前の指示\n")
 	relative, err := filepath.Rel(f.clone, f.state)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PROJECTS_CORE_DIR", relative)
-	equal(t, f.cli(0, "", "init", "--remove"), "前の版: "+previous+"\n切り替え前: "+f.state+"/before-init.md\n")
+	equal(t, f.cli(0, "", "init", "--remove"), "直前の指示: "+previous+"\n切り替え前: "+filepath.Join(f.state, "before-init.md")+"\n")
 	absent(t, f.state+"/repo")
 	absent(t, f.state+"/project-dir")
 	equal(t, read(t, previous), "前の指示\n")
 
 	f.init(leaf)
-	beforeInit := f.state + "/before-init.md"
+	beforeInit := filepath.Join(f.state, "before-init.md")
 	put(t, beforeInit, "切り替え前の指示\n")
-	equal(t, f.cli(0, "", "init", "--remove"), "前の版: "+previous+"\n切り替え前: "+beforeInit+"\n")
+	equal(t, f.cli(0, "", "init", "--remove"), "直前の指示: "+previous+"\n切り替え前: "+beforeInit+"\n")
 	equal(t, read(t, beforeInit), "切り替え前の指示\n")
 }
 
@@ -250,7 +295,7 @@ func TestInitCurrent(t *testing.T) {
 	equal(t, read(t, f.state+"/before-init.md"), instructions)
 	f.cli(1, "", "init", "--repo", repoName, "--project", leaf, "--current", f.root+"/empty.md")
 	equal(t, read(t, f.state+"/before-init.md"), instructions)
-	equal(t, f.cli(0, "", "init", "--remove"), "切り替え前: "+f.state+"/before-init.md\n")
+	equal(t, f.cli(0, "", "init", "--remove"), "切り替え前: "+filepath.Join(f.state, "before-init.md")+"\n")
 	equal(t, read(t, f.state+"/before-init.md"), instructions)
 }
 
@@ -288,7 +333,7 @@ func TestInitFetchesMain(t *testing.T) {
 
 func TestBeforeInit(t *testing.T) {
 	f := setup(t)
-	before := f.state + "/before-init.md"
+	before := filepath.Join(f.state, "before-init.md")
 	write := func(name, body string) string {
 		put(t, f.root+"/"+name, body)
 		return f.root + "/" + name
@@ -345,11 +390,20 @@ func TestRequests(t *testing.T) {
 	f.cli(0, "", "reflect")
 	age(6)
 	equal(t, f.cli(0, "", "reflect"), "失敗: "+sha+" の置き換えを確認できない（applied-sha は なし）\n")
-	put(t, f.seed+"/AGENTS.md", strings.Repeat("文", 5400))
-	sha = f.commit("oversize")
+
+	rest := strings.TrimPrefix(read(t, f.state+"/next.md"), "全体\n")
+	body := strings.Repeat("文", 16000-len([]rune(rest))-2) + "𠮷"
+	put(t, f.seed+"/AGENTS.md", body)
+	sha = f.commit("at limit")
 	out := f.cli(0, "", "reflect")
-	n := len(read(t, f.state+"/next.md"))
-	equal(t, out, fmt.Sprintf("反映 %s 上限超え\nmain %s の指示が UTF-8 で 16,000 バイトの上限を超えた（%d バイト）ので反映していません。設定リポジトリで指示を削るか書き直して上限に収める PR を出してください。\n", sha, sha, n))
+	if !strings.HasPrefix(out, "反映 "+sha+"（依頼した）\n") || !strings.Contains(out, "update_project_settings") {
+		t.Fatal(out)
+	}
+
+	put(t, f.seed+"/AGENTS.md", body+"文")
+	sha = f.commit("oversize")
+	out = f.cli(0, "", "reflect")
+	equal(t, out, fmt.Sprintf("反映 %s 上限超え\nmain %s の指示が 16,000 文字の上限を超えた（16001 文字）ので反映していません。設定リポジトリで指示を削るか書き直して上限に収める PR を出してください。\n", sha, sha))
 	equal(t, f.cli(0, "", "reflect"), "反映 "+sha+" 上限超え\n")
 }
 
@@ -401,9 +455,16 @@ func TestWorktree(t *testing.T) {
 	if strings.Count(size, "\n") != 2 || strings.Contains(size, "projects/g:") {
 		t.Fatal(size)
 	}
-	put(t, f.clone+"/"+leaf+"/AGENTS.md", strings.Repeat("x", 16000))
-	if !strings.Contains(f.cli(1, "", "instruction-size"), "上限超え") {
-		t.Fatal("size limit")
+	path := f.clone + "/projects/p/AGENTS.md"
+	rest := "全体\n\n\n原文: " + repoName + "@0000000（AGENTS.md + projects/p/AGENTS.md）"
+	body := strings.Repeat("文", 16000-len([]rune(rest))-2) + "𠮷"
+	put(t, path, body)
+	if size := f.cli(0, "", "instruction-size"); !strings.Contains(size, "projects/p: 16000 / 16000 文字（残り 0） OK\n") {
+		t.Fatal(size)
+	}
+	put(t, path, body+"文")
+	if size := f.cli(1, "", "instruction-size"); !strings.Contains(size, "projects/p: 16001 / 16000 文字（残り -1） 上限超え\n") {
+		t.Fatal(size)
 	}
 	absent(t, f.state)
 }
@@ -449,9 +510,119 @@ func TestEmptyInstructions(t *testing.T) {
 
 		put(t, f.clone+"/"+path, tc.content)
 		size := f.cli(0, "", "instruction-size", "--repo", repoName)
-		line := fmt.Sprintf("projects/p: %d / 16000 バイト（残り %d） OK\n", len(want), 16000-len(want))
+		n := len([]rune(want))
+		line := fmt.Sprintf("projects/p: %d / 16000 文字（残り %d） OK\n", n, 16000-n)
 		if !strings.Contains(size, line) {
 			t.Fatalf("got %q; want line %q", size, line)
 		}
 	}
+}
+
+func TestExplicitRepoDirAndDarwinNoScan(t *testing.T) {
+	f := setup(t)
+	customRepo := filepath.Join(f.root, "custom-workspace", "my-config-clone")
+	mustGit(t, "", "clone", "-q", f.bare, customRepo)
+	mustGit(t, customRepo, "remote", "set-url", "origin", "https://github.com/"+repoName+".git")
+
+	darwinScope, err := repoSearchScopeFor("darwin", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(darwinScope.roots) != 0 || !darwinScope.checkCWD {
+		t.Fatalf("expected empty roots and checkCWD=true on darwin, got %+v", darwinScope)
+	}
+	if got := findLocalRepos(repoName, darwinScope, filepath.Join(customRepo, "projects")); len(got) != 1 || got[0] != customRepo {
+		t.Fatalf("expected cwd walk-up to find %s, got %v", customRepo, got)
+	}
+	if got := findLocalRepos(repoName, darwinScope, f.root); len(got) != 0 {
+		t.Fatalf("expected no scan outside cwd on darwin, got %v", got)
+	}
+
+	t.Setenv("PROJECTS_CORE_REPO_ROOT", "")
+	f.cli(1, "", "init", "--repo", repoName, "--project", leaf, "--repo-dir", f.root)
+	f.cli(0, "", "init", "--repo", repoName, "--project", leaf, "--repo-dir", customRepo)
+	equal(t, strings.TrimSpace(read(t, f.state+"/repo-dir")), customRepo)
+
+	unrelatedDir := filepath.Join(f.root, "unrelated")
+	if err := os.MkdirAll(unrelatedDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(f.bin, "reflect")
+	cmd.Dir = unrelatedDir
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.HasPrefix(string(out), "反映 ") || strings.Contains(string(out), "失敗:") {
+		t.Fatalf("unexpected reflect result: %v, %q", err, out)
+	}
+	if exists(filepath.Join(f.root, "projects-core", "claude-projects-config")) {
+		t.Fatalf("expected saved repo-dir to be used without cloning into TMPDIR cache")
+	}
+
+	f.cli(0, "", "init", "--remove")
+	absent(t, f.state+"/repo-dir")
+}
+
+func TestClaudeSpecificInstructions(t *testing.T) {
+	f := setup(t)
+	put(t, f.seed+"/AGENTS.claude.md", "全体Claude\n")
+	put(t, f.seed+"/AGENTS.orca.md", "全体Orca\n")
+	put(t, f.seed+"/projects/g/AGENTS.claude.md", "groupClaude\n")
+	put(t, f.seed+"/"+leaf+"/AGENTS.claude.md", "個別Claude\n")
+	put(t, f.seed+"/"+leaf+"/AGENTS.t3.md", "個別T3\n")
+	put(t, f.seed+"/projects/claude-only/AGENTS.claude.md", "Claude専用のみ\n")
+	f.commit("add claude-specific instructions")
+	mustGit(t, f.clone, "fetch", "origin", "main")
+
+	f.expect(
+		leaf,
+		"全体\n\n全体Claude\n\ngroup\ngroupClaude\n\n個別\n\n個別Claude\n\n",
+		"AGENTS.md + AGENTS.claude.md + projects/g/AGENTS.md + projects/g/AGENTS.claude.md + projects/g/p/AGENTS.md + projects/g/p/AGENTS.claude.md",
+	)
+	f.expect(
+		"projects/claude-only",
+		"全体\n\n全体Claude\n\nClaude専用のみ\n\n",
+		"AGENTS.md + AGENTS.claude.md + projects/claude-only/AGENTS.claude.md",
+	)
+
+	put(t, f.clone+"/AGENTS.claude.md", "全体Claude\n")
+	put(t, f.clone+"/projects/p/AGENTS.claude.md", "directClaude\n")
+	put(t, f.clone+"/projects/claude-only/AGENTS.claude.md", "Claude専用のみ\n")
+	size := f.cli(0, "", "instruction-size", "--repo", repoName)
+	if strings.Count(size, "projects/p:") != 1 {
+		t.Fatalf("expected projects/p once in instruction-size, got:\n%s", size)
+	}
+	if strings.Count(size, "projects/claude-only:") != 1 {
+		t.Fatalf("expected projects/claude-only once in instruction-size, got:\n%s", size)
+	}
+}
+
+func TestVerifyAndInitReflect(t *testing.T) {
+	f := setup(t)
+	out := f.cli(0, "", "verify", "--repo-dir", f.clone)
+	if !strings.Contains(out, "projects/p:") || !strings.Contains(out, "設定構成: 最新 (schemaVersion 2)") {
+		t.Fatalf("unexpected verify output:\n%s", out)
+	}
+
+	// Oversized instructions fail verify with exit code 1.
+	orig := read(t, f.clone+"/projects/p/AGENTS.md")
+	put(t, f.clone+"/projects/p/AGENTS.md", strings.Repeat("文", 16005))
+	if bad := f.cli(1, "", "verify", "--repo-dir", f.clone); !strings.Contains(bad, "上限超え") {
+		t.Fatalf("expected oversize failure in verify, got:\n%s", bad)
+	}
+	put(t, f.clone+"/projects/p/AGENTS.md", orig)
+
+	// Missing projects-core.json fails strict check inside verify with exit code 1.
+	if err := os.Remove(f.clone + "/projects-core.json"); err != nil {
+		t.Fatal(err)
+	}
+	if bad := f.cli(1, "", "verify", "--repo-dir", f.clone); !strings.Contains(bad, "schema-v2-claude-instructions") {
+		t.Fatalf("expected strict config failure in verify, got:\n%s", bad)
+	}
+
+	// init --reflect initializes and outputs reflect request in one call.
+	sha := mustGit(t, f.bare, "rev-parse", "--short=7", "main")
+	initOut := f.cli(0, "", "init", "--reflect", "--repo", repoName, "--project", leaf)
+	if !strings.HasPrefix(initOut, "反映 "+sha+"（依頼した）\n") || !strings.Contains(initOut, "update_project_settings") {
+		t.Fatalf("unexpected init --reflect output:\n%s", initOut)
+	}
+	f.cli(2, "", "init", "--remove", "--reflect")
 }
